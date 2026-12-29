@@ -33,6 +33,7 @@ import {
   TabsList,
   TabsTrigger,
   TagDots,
+  Tooltip,
 } from "@/components/ui/primitives";
 import { ProjectDialog } from "@/components/projects/ProjectDialog";
 import { BindAssetsDialog } from "@/components/projects/BindAssetsDialog";
@@ -189,13 +190,16 @@ export function ProjectManagerView({
     return st === "running" || st === "starting";
   });
 
-  const totalEffectiveTunnels = boundMachines.reduce((sum, { binding, machine }) => {
-    const disabled = new Set(binding.disabledTunnelIds);
-    return (
-      sum +
-      machine.tunnels.filter((t) => t.enabled && !disabled.has(t.id)).length
-    );
-  }, 0);
+  const totalEffectiveTunnels = boundMachines.reduce(
+    (sum, { binding, machine }) => {
+      const disabled = new Set(binding.disabledTunnelIds);
+      return (
+        sum +
+        machine.tunnels.filter((t) => t.enabled && !disabled.has(t.id)).length
+      );
+    },
+    0,
+  );
 
   const handleCopy = async (key: string, text: string, label: string) => {
     await navigator.clipboard.writeText(text);
@@ -298,46 +302,42 @@ export function ProjectManagerView({
 
   return (
     <div className="flex flex-1 min-w-0 h-full overflow-hidden">
-      {/* Left Project List Sidebar (Projects are created ONLY here) */}
-      <aside className="w-[252px] shrink-0 flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)] h-full overflow-hidden">
-        <div className="p-3 border-b border-[var(--border)] space-y-2.5 shrink-0">
+      {/* Compact Project Sidebar */}
+      <aside className="w-[244px] shrink-0 flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)] h-full overflow-hidden">
+        <div className="px-3 pt-3 pb-2.5 space-y-2 shrink-0">
           <div className="flex items-center justify-between">
-            <div>
-              <div className="text-[13.5px] font-semibold text-[var(--text-primary)]">
-                项目管理
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                {config.projects.length} 个项目 · 本地环境一键编排
-              </div>
-            </div>
-            <Button
-              variant="primary"
-              size="icon"
-              title="新建项目"
-              onClick={() => {
-                setEditingProject(null);
-                setProjectDialogOpen(true);
-              }}
-            >
-              <Plus className="w-4 h-4" />
-            </Button>
+            <span className="text-[13px] font-semibold text-[var(--text-primary)] tracking-tight">
+              项目
+            </span>
+            <Tooltip content="新建项目">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingProject(null);
+                  setProjectDialogOpen(true);
+                }}
+                className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+              </button>
+            </Tooltip>
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索项目..."
-              className="h-7 w-full rounded-md bg-[var(--bg-app)] border border-[var(--border)] pl-8 pr-2.5 text-xs outline-none focus:border-[var(--accent)]"
+              placeholder="搜索..."
+              className="h-7 w-full rounded-md bg-[var(--bg-card)] border border-[var(--border)] pl-7 pr-2.5 text-xs outline-none focus:border-[var(--border-strong)]"
             />
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+        <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
           {filteredProjects.length === 0 ? (
             <div className="py-10 text-center text-xs text-[var(--text-muted)]">
-              {config.projects.length === 0 ? "暂无项目，点右上角 + 创建" : "无匹配项目"}
+              {config.projects.length === 0 ? "暂无项目" : "无匹配结果"}
             </div>
           ) : (
             filteredProjects.map((p) => {
@@ -355,67 +355,61 @@ export function ProjectManagerView({
                     setTagFilter("all");
                   }}
                   className={cn(
-                    "group flex items-start gap-2.5 p-2.5 rounded-lg cursor-pointer border transition-colors",
+                    "group flex items-center justify-between gap-2 px-2.5 py-2 rounded-md cursor-pointer transition-colors",
                     isSel
-                      ? "bg-[var(--bg-card)] border-[var(--accent)] shadow-xs"
-                      : "border-transparent hover:bg-[var(--bg-hover)]",
+                      ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
                   )}
                 >
-                  <span
-                    className="w-1 h-8 rounded-full shrink-0 mt-0.5"
-                    style={{ backgroundColor: p.color }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold text-[var(--text-primary)] truncate">
-                        {p.name}
-                      </span>
-                      <span className="text-[11px] font-mono text-[var(--text-muted)] shrink-0">
-                        {p.machineBindings.length}机/{p.databaseBindings.length}库
-                      </span>
-                    </div>
-                    {activeCount > 0 ? (
-                      <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--success)]">
-                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
-                        {activeCount} 台隧道运行中
-                      </div>
-                    ) : (
-                      <div className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">
-                        {p.description || "暂未启动隧道"}
-                      </div>
-                    )}
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: p.color }}
+                    />
+                    <span className="text-[12.5px] truncate">{p.name}</span>
                   </div>
 
-                  <div
-                    className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-6 w-6">
-                          <MoreHorizontal className="w-3.5 h-3.5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          onSelect={() => {
-                            setEditingProject(p);
-                            setProjectDialogOpen(true);
-                          }}
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          编辑项目
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          danger
-                          onSelect={() => setDeleteTarget(p)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          删除项目
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeCount > 0 && (
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
+                    )}
+                    <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                      {p.machineBindings.length}
+                    </span>
+                    <div
+                      className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="p-0.5 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] cursor-pointer"
+                          >
+                            <MoreHorizontal className="w-3.5 h-3.5" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem
+                            onSelect={() => {
+                              setEditingProject(p);
+                              setProjectDialogOpen(true);
+                            }}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            编辑
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem
+                            danger
+                            onSelect={() => setDeleteTarget(p)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            删除
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                   </div>
                 </div>
               );
@@ -424,88 +418,69 @@ export function ProjectManagerView({
         </div>
       </aside>
 
-      {/* Right Project Orchestration Workspace */}
+      {/* Clean Right Project Stage */}
       <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-app)]">
         {!selectedProject ? (
           <div className="flex-1 flex items-center justify-center p-8">
-            <div className="max-w-md text-center space-y-4">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-                <Boxes className="w-7 h-7" />
-              </div>
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)] m-0">
-                  按项目维度精细化编排本地环境
-                </h2>
-                <p className="text-xs text-[var(--text-muted)] leading-relaxed m-0">
-                  创建业务项目并引入资产库中的 SSH 机器与数据库连接，自动带入对应隧道资源，一键开启/切换整套本地开发联调环境。
-                </p>
+            <div className="text-center space-y-3">
+              <Boxes className="w-8 h-8 text-[var(--text-muted)] mx-auto opacity-60" />
+              <div className="text-sm font-medium text-[var(--text-primary)]">
+                暂无项目
               </div>
               <Button
                 variant="primary"
-                size="md"
+                size="sm"
                 onClick={() => {
                   setEditingProject(null);
                   setProjectDialogOpen(true);
                 }}
               >
                 <Plus className="w-3.5 h-3.5" />
-                新建第一个项目
+                新建项目
               </Button>
             </div>
           </div>
         ) : (
           <>
-            <header className="shrink-0 px-5 py-4 bg-[var(--bg-sidebar)] border-b border-[var(--border)] space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: selectedProject.color }}
-                    />
-                    <h2 className="text-[15px] font-semibold text-[var(--text-primary)] m-0">
-                      {selectedProject.name}
-                    </h2>
-                    <Badge variant="neutral" className="font-mono">
-                      {boundMachines.length} 台机器 · {totalEffectiveTunnels} 条隧道 ·{" "}
-                      {boundDatabases.length} 个数据库
-                    </Badge>
-                    {activeMachinesInProject.length > 0 && (
-                      <Badge variant="success" className="font-mono">
-                        {activeMachinesInProject.length} 台运行中
-                      </Badge>
-                    )}
-                    {selectedProject.exclusiveTagMode && (
-                      <Badge variant="accent">TAG 互斥切换</Badge>
-                    )}
-                  </div>
-                  {selectedProject.description && (
-                    <p className="text-xs text-[var(--text-muted)] m-0">
-                      {selectedProject.description}
-                    </p>
+            <header className="shrink-0 px-6 pt-4 bg-[var(--bg-card)] border-b border-[var(--border)]">
+              {/* Top Row: Title & Actions */}
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedProject.color }}
+                  />
+                  <h2 className="text-[15px] font-semibold text-[var(--text-primary)] truncate m-0">
+                    {selectedProject.name}
+                  </h2>
+                  {activeMachinesInProject.length > 0 && (
+                    <span className="text-[11.5px] font-mono text-[var(--success)] shrink-0">
+                      ● {activeMachinesInProject.length} 运行中
+                    </span>
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
                     onClick={() => setBindDialogOpen(true)}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     关联资产
                   </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => {
-                      setEditingProject(selectedProject);
-                      setProjectDialogOpen(true);
-                    }}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    设置
-                  </Button>
+                  <Tooltip content="项目设置">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setEditingProject(selectedProject);
+                        setProjectDialogOpen(true);
+                      }}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                  </Tooltip>
                   {activeMachinesInProject.length > 0 && (
                     <Button
                       variant="danger-outline"
@@ -514,7 +489,7 @@ export function ProjectManagerView({
                       onClick={handleOneClickStop}
                     >
                       <Square className="w-3 h-3" />
-                      停止全部
+                      全停
                     </Button>
                   )}
                   <Button
@@ -526,44 +501,41 @@ export function ProjectManagerView({
                   >
                     <Zap className="w-3.5 h-3.5" />
                     {tagFilter === "all"
-                      ? "一键开启项目隧道"
-                      : `一键开启 ${tagsMap.get(tagFilter)?.name ?? ""}`}
+                      ? "一键开启"
+                      : `开启 ${tagsMap.get(tagFilter)?.name ?? ""}`}
                   </Button>
                 </div>
               </div>
 
-              {/* Resource Tabs & TAG Quick Switch */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Underline Tabs + Inline Quiet TAG Filter */}
+              <div className="mt-3 flex items-center justify-between gap-3 flex-wrap">
                 <Tabs value={activeTab} onValueChange={setActiveTab}>
                   <TabsList>
                     <TabsTrigger value="tunnels">
                       <Network className="w-3.5 h-3.5" />
-                      SSH 隧道资源 ({totalEffectiveTunnels})
+                      隧道 ({totalEffectiveTunnels})
                     </TabsTrigger>
                     <TabsTrigger value="databases">
                       <Database className="w-3.5 h-3.5" />
-                      数据库资源 ({boundDatabases.length})
+                      数据库 ({boundDatabases.length})
                     </TabsTrigger>
                     <TabsTrigger value="extensions">
                       <FileCode2 className="w-3.5 h-3.5" />
-                      配置文件等扩展资源
+                      扩展资源
                     </TabsTrigger>
                   </TabsList>
                 </Tabs>
 
                 {activeTab === "tunnels" && projectTags.length > 0 && (
-                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
-                    <span className="text-[11px] text-[var(--text-muted)]">
-                      按 TAG 筛选/切换：
-                    </span>
+                  <div className="flex items-center gap-1 pb-1.5 flex-wrap">
                     <button
                       type="button"
                       onClick={() => setTagFilter("all")}
                       className={cn(
-                        "px-2.5 py-0.5 rounded-full text-[11.5px] border cursor-pointer transition-colors",
+                        "px-2 py-0.5 rounded-md text-[11px] transition-colors cursor-pointer",
                         tagFilter === "all"
-                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)] font-medium"
-                          : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
+                          ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                       )}
                     >
                       全部
@@ -574,14 +546,14 @@ export function ProjectManagerView({
                         type="button"
                         onClick={() => setTagFilter(t.id)}
                         className={cn(
-                          "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] border cursor-pointer transition-colors",
+                          "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] transition-colors cursor-pointer",
                           tagFilter === t.id
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)] font-medium"
-                            : "border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]",
+                            ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
                         )}
                       >
                         <span
-                          className="w-2 h-2 rounded-full"
+                          className="w-1.5 h-1.5 rounded-full"
                           style={{ backgroundColor: t.color }}
                         />
                         {t.name}
@@ -592,24 +564,22 @@ export function ProjectManagerView({
               </div>
             </header>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div className="flex-1 overflow-y-auto px-6 py-5">
               <Tabs value={activeTab} onValueChange={setActiveTab}>
-                {/* Tab 1: Auto-imported SSH Tunnel Resources */}
-                <TabsContent value="tunnels" className="space-y-3.5 outline-none">
+                {/* Tab 1: SSH Tunnels */}
+                <TabsContent value="tunnels" className="space-y-3 outline-none">
                   {visibleMachines.length === 0 ? (
-                    <div className="h-56 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/40 flex flex-col items-center justify-center gap-2.5 text-center">
-                      <div className="text-xs text-[var(--text-muted)]">
-                        {boundMachines.length === 0
-                          ? "该项目暂未关联 SSH 机器，点击「关联资产」引入机器后将自动带入其下的全部隧道规则"
-                          : "当前 TAG 筛选下没有关联机器"}
-                      </div>
+                    <div className="h-48 rounded-xl border border-dashed border-[var(--border-strong)] flex flex-col items-center justify-center gap-2.5">
+                      <span className="text-xs text-[var(--text-muted)]">
+                        暂未关联 SSH 机器
+                      </span>
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         onClick={() => setBindDialogOpen(true)}
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        选择关联机器
+                        关联机器
                       </Button>
                     </div>
                   ) : (
@@ -620,82 +590,59 @@ export function ProjectManagerView({
                       return (
                         <div
                           key={machine.id}
-                          className={cn(
-                            "rounded-xl border bg-[var(--bg-card)] overflow-hidden transition-colors",
-                            active
-                              ? "border-[var(--success)]/60"
-                              : "border-[var(--border)]",
-                          )}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden"
                         >
-                          {/* Machine Header Row */}
-                          <div className="px-4 py-3 bg-[var(--bg-subtle)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                          <div className="px-4 py-2.5 bg-[var(--bg-subtle)]/70 border-b border-[var(--border)] flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               <Server
-                                className="w-4 h-4 shrink-0"
+                                className="w-3.5 h-3.5 shrink-0"
                                 style={{
                                   color: active
                                     ? "var(--success)"
-                                    : "var(--text-secondary)",
+                                    : "var(--text-muted)",
                                 }}
                               />
                               <button
                                 type="button"
                                 onClick={() => onJumpToMachine(machine.id)}
-                                className="text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer"
+                                className="text-xs font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer truncate"
                               >
                                 {machine.name}
-                                <ExternalLink className="w-3 h-3 text-[var(--text-muted)]" />
+                                <ExternalLink className="w-2.5 h-2.5 opacity-50" />
                               </button>
                               <TagDots
                                 tagIds={machine.tagIds}
                                 tagsMap={tagsMap}
-                                size={8}
+                                size={7}
                               />
-                              <span className="font-mono text-[11.5px] text-[var(--text-muted)]">
+                              <span className="font-mono text-[11px] text-[var(--text-muted)] truncate hidden md:inline">
                                 {formatSshTarget(machine)}
                               </span>
-                              <Badge
-                                variant={
-                                  st === "running"
-                                    ? "success"
-                                    : st === "starting"
-                                      ? "warning"
-                                      : st === "error"
-                                        ? "danger"
-                                        : "neutral"
-                                }
-                              >
-                                {st === "running"
-                                  ? "运行中"
-                                  : st === "starting"
-                                    ? "连接中..."
-                                    : st === "error"
-                                      ? "异常"
-                                      : "未启动"}
-                              </Badge>
                             </div>
 
                             <div className="flex items-center gap-3 shrink-0">
-                              <label className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)] cursor-pointer select-none">
-                                <Checkbox
-                                  checked={binding.autoStart}
-                                  onCheckedChange={(checked) =>
-                                    updateSelectedProject((p) => ({
-                                      ...p,
-                                      machineBindings: p.machineBindings.map(
-                                        (b) =>
-                                          b.machineId === machine.id
-                                            ? { ...b, autoStart: checked }
-                                            : b,
-                                      ),
-                                    }))
-                                  }
-                                />
-                                <span>一键开启包含</span>
-                              </label>
+                              <Tooltip content="参与一键开启">
+                                <label className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)] cursor-pointer">
+                                  <Checkbox
+                                    checked={binding.autoStart}
+                                    onCheckedChange={(checked) =>
+                                      updateSelectedProject((p) => ({
+                                        ...p,
+                                        machineBindings: p.machineBindings.map(
+                                          (b) =>
+                                            b.machineId === machine.id
+                                              ? { ...b, autoStart: checked }
+                                              : b,
+                                        ),
+                                      }))
+                                    }
+                                  />
+                                  <span>默认开启</span>
+                                </label>
+                              </Tooltip>
 
                               <Button
-                                variant={active ? "danger-outline" : "primary"}
+                                variant={active ? "danger-outline" : "secondary"}
                                 size="xs"
                                 loading={Boolean(busyMachineIds[machine.id])}
                                 onClick={() =>
@@ -728,124 +675,107 @@ export function ProjectManagerView({
                                     ),
                                   }))
                                 }
-                                className="text-[11.5px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
+                                className="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer"
                               >
                                 移出
                               </button>
                             </div>
                           </div>
 
-                          {/* Brought-in Tunnel Rules */}
                           <div className="divide-y divide-[var(--border)]">
-                            {machine.tunnels.length === 0 ? (
-                              <div className="px-4 py-3 text-xs text-[var(--text-muted)]">
-                                该机器暂无端口转发规则
-                              </div>
-                            ) : (
-                              machine.tunnels.map((r) => {
-                                const muted = binding.disabledTunnelIds.includes(
-                                  r.id,
-                                );
-                                const effective = r.enabled && !muted;
-                                const ep = formatRuleEndpoints(r);
-                                const copyId = `p-rule-${r.id}`;
+                            {machine.tunnels.map((r) => {
+                              const muted = binding.disabledTunnelIds.includes(
+                                r.id,
+                              );
+                              const effective = r.enabled && !muted;
+                              const ep = formatRuleEndpoints(r);
+                              const copyId = `p-rule-${r.id}`;
 
-                                return (
-                                  <div
-                                    key={r.id}
-                                    className={cn(
-                                      "px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs",
-                                      !effective && "opacity-45",
-                                    )}
-                                  >
-                                    <div className="flex items-center gap-2.5">
-                                      <Checkbox
-                                        checked={!muted}
-                                        disabled={!r.enabled}
-                                        onCheckedChange={(checked) =>
-                                          updateSelectedProject((p) => ({
-                                            ...p,
-                                            machineBindings:
-                                              p.machineBindings.map((b) => {
-                                                if (b.machineId !== machine.id)
-                                                  return b;
-                                                const nextDisabled = checked
-                                                  ? b.disabledTunnelIds.filter(
-                                                      (id) => id !== r.id,
-                                                    )
-                                                  : [
-                                                      ...b.disabledTunnelIds,
-                                                      r.id,
-                                                    ];
-                                                return {
-                                                  ...b,
-                                                  disabledTunnelIds: nextDisabled,
-                                                };
-                                              }),
-                                          }))
-                                        }
-                                      />
-                                      <Badge
-                                        variant={
-                                          r.forwardType === "local"
-                                            ? "accent"
-                                            : r.forwardType === "remote"
-                                              ? "warning"
-                                              : "neutral"
-                                        }
-                                        className="font-mono"
-                                      >
-                                        {ep.typeLabel}
-                                      </Badge>
-                                      <span className="font-medium text-[var(--text-primary)]">
-                                        {r.name}
-                                      </span>
-                                      {!r.enabled && (
-                                        <span className="text-[11px] text-[var(--text-muted)]">
-                                          (源机器已禁用)
-                                        </span>
-                                      )}
-                                    </div>
-
-                                    <div className="flex items-center gap-2.5 font-mono text-xs">
-                                      <span
-                                        className={cn(
-                                          "select-text",
-                                          st === "running" &&
-                                            effective &&
-                                            "text-[var(--success)] font-medium",
-                                        )}
-                                      >
-                                        {ep.listen}
-                                      </span>
-                                      <span className="text-[var(--text-muted)]">
-                                        {ep.direction}
-                                      </span>
-                                      <span className="text-[var(--text-secondary)] select-text">
-                                        {ep.target}
-                                      </span>
-                                      <Button
-                                        variant="ghost"
-                                        size="xs"
-                                        onClick={() =>
-                                          handleCopy(
-                                            copyId,
-                                            ep.listen,
-                                            `地址 ${ep.listen}`,
-                                          )
-                                        }
-                                      >
-                                        {copiedKey === copyId ? (
-                                          <Check className="w-3 h-3 text-[var(--success)]" />
-                                        ) : (
-                                          <Copy className="w-3 h-3" />
-                                        )}
-                                      </Button>
-                                    </div>
+                              return (
+                                <div
+                                  key={r.id}
+                                  className={cn(
+                                    "px-4 py-2 flex items-center justify-between gap-3 text-xs",
+                                    !effective && "opacity-40",
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <Checkbox
+                                      checked={!muted}
+                                      disabled={!r.enabled}
+                                      onCheckedChange={(checked) =>
+                                        updateSelectedProject((p) => ({
+                                          ...p,
+                                          machineBindings:
+                                            p.machineBindings.map((b) => {
+                                              if (b.machineId !== machine.id)
+                                                return b;
+                                              const nextDisabled = checked
+                                                ? b.disabledTunnelIds.filter(
+                                                    (id) => id !== r.id,
+                                                  )
+                                                : [
+                                                    ...b.disabledTunnelIds,
+                                                    r.id,
+                                                  ];
+                                              return {
+                                                ...b,
+                                                disabledTunnelIds: nextDisabled,
+                                              };
+                                            }),
+                                        }))
+                                      }
+                                    />
+                                    <span className="font-medium text-[var(--text-primary)] whitespace-nowrap">
+                                      {r.name}
+                                    </span>
+                                    <span className="px-1.5 py-0.2 rounded bg-[var(--bg-subtle)] text-[10.5px] font-mono text-[var(--text-muted)]">
+                                      {r.forwardType === "local"
+                                        ? "-L"
+                                        : r.forwardType === "remote"
+                                          ? "-R"
+                                          : "-D"}
+                                    </span>
                                   </div>
-                                );
-                              })
-                            )}
+
+                                  <div className="flex items-center gap-2 font-mono text-xs shrink-0">
+                                    <span
+                                      className={cn(
+                                        "select-text",
+                                        st === "running" &&
+                                          effective &&
+                                          "text-[var(--success)] font-medium",
+                                      )}
+                                    >
+                                      {ep.listen}
+                                    </span>
+                                    <span className="text-[var(--text-muted)]">
+                                      {ep.direction}
+                                    </span>
+                                    <span className="text-[var(--text-secondary)] select-text">
+                                      {ep.target}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleCopy(
+                                          copyId,
+                                          ep.listen,
+                                          `地址 ${ep.listen}`,
+                                        )
+                                      }
+                                      className="p-1 rounded hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                                    >
+                                      {copiedKey === copyId ? (
+                                        <Check className="w-3 h-3 text-[var(--success)]" />
+                                      ) : (
+                                        <Copy className="w-3 h-3" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -853,15 +783,15 @@ export function ProjectManagerView({
                   )}
                 </TabsContent>
 
-                {/* Tab 2: Brought-in Database Resources */}
-                <TabsContent value="databases" className="space-y-3 outline-none">
+                {/* Tab 2: Databases */}
+                <TabsContent value="databases" className="outline-none">
                   {boundDatabases.length === 0 ? (
-                    <div className="h-56 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/40 flex flex-col items-center justify-center gap-2.5 text-center">
-                      <div className="text-xs text-[var(--text-muted)]">
-                        暂未关联数据库资产，点击「关联资产」引入 MySQL / PG / Redis / Mongo 等数据库连接
-                      </div>
+                    <div className="h-48 rounded-xl border border-dashed border-[var(--border-strong)] flex flex-col items-center justify-center gap-2.5">
+                      <span className="text-xs text-[var(--text-muted)]">
+                        暂未关联数据库
+                      </span>
                       <Button
-                        variant="primary"
+                        variant="secondary"
                         size="sm"
                         onClick={() => setBindDialogOpen(true)}
                       >
@@ -870,7 +800,7 @@ export function ProjectManagerView({
                       </Button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] divide-y divide-[var(--border)]">
                       {boundDatabases.map(({ database }) => {
                         const eng = DB_ENGINE_MAP[database.dbType];
                         const uri = buildDatabaseUri(database, false);
@@ -878,81 +808,60 @@ export function ProjectManagerView({
                         return (
                           <div
                             key={database.id}
-                            className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] space-y-2.5"
+                            className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-hover)] transition-colors"
                           >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <Database
-                                    className="w-4 h-4 shrink-0"
-                                    style={{ color: eng.color }}
-                                  />
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <Database
+                                className="w-4 h-4 shrink-0"
+                                style={{ color: eng.color }}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
                                   <button
                                     type="button"
                                     onClick={() => onJumpToDatabase(database.id)}
-                                    className="text-xs font-semibold hover:text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer"
+                                    className="text-[13px] font-medium hover:text-[var(--accent)] inline-flex items-center gap-1 cursor-pointer truncate"
                                   >
                                     {database.name}
-                                    <ExternalLink className="w-3 h-3 text-[var(--text-muted)]" />
+                                    <ExternalLink className="w-2.5 h-2.5 opacity-50" />
                                   </button>
-                                  <Badge variant="neutral" className="font-mono">
-                                    {eng.label}
-                                  </Badge>
+                                  <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                                    {eng.shortLabel}
+                                  </span>
                                   <TagDots
                                     tagIds={database.tagIds}
                                     tagsMap={tagsMap}
                                     size={7}
                                   />
                                 </div>
-                                <div className="text-[11px] font-mono text-[var(--text-muted)] mt-1 truncate select-text">
+                                <div className="text-[11.5px] font-mono text-[var(--text-muted)] truncate mt-0.5 select-text">
                                   {uri}
                                 </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateSelectedProject((p) => ({
-                                    ...p,
-                                    databaseBindings: p.databaseBindings.filter(
-                                      (b) => b.databaseId !== database.id,
-                                    ),
-                                  }))
-                                }
-                                className="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
-                              >
-                                移出
-                              </button>
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
-                              <div className="flex items-center gap-1.5">
-                                {database.sshTunnel.enabled && (
-                                  <Badge variant="accent">经 SSH</Badge>
-                                )}
-                                {res && (
-                                  <Badge
-                                    variant={res.success ? "success" : "danger"}
-                                    className="font-mono"
-                                  >
-                                    {res.success
-                                      ? `通 · ${res.latencyMs}ms`
-                                      : "连接失败"}
-                                  </Badge>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  loading={testingDbId === database.id}
-                                  onClick={() => handleTestDb(database)}
+                            <div className="flex items-center gap-2 shrink-0">
+                              {res && (
+                                <Badge
+                                  variant={res.success ? "success" : "danger"}
+                                  className="font-mono"
                                 >
-                                  <PlugZap className="w-3 h-3" />
-                                  测连
-                                </Button>
+                                  {res.success ? `${res.latencyMs}ms` : "失败"}
+                                </Badge>
+                              )}
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                loading={testingDbId === database.id}
+                                onClick={() => handleTestDb(database)}
+                              >
+                                <PlugZap className="w-3 h-3" />
+                                测连
+                              </Button>
+                              <Tooltip content="复制 URI">
                                 <Button
                                   variant="ghost"
-                                  size="xs"
+                                  size="icon"
                                   onClick={() =>
                                     handleCopy(
                                       `p-db-${database.id}`,
@@ -961,10 +870,9 @@ export function ProjectManagerView({
                                     )
                                   }
                                 >
-                                  <Copy className="w-3 h-3" />
-                                  URI
+                                  <Copy className="w-3.5 h-3.5" />
                                 </Button>
-                              </div>
+                              </Tooltip>
                             </div>
                           </div>
                         );
@@ -973,16 +881,16 @@ export function ProjectManagerView({
                   )}
                 </TabsContent>
 
-                {/* Tab 3: Future Resource Extension Slot */}
+                {/* Tab 3: Extensions */}
                 <TabsContent value="extensions" className="outline-none">
-                  <div className="p-6 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/60 space-y-3">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
-                      <FileCode2 className="w-4 h-4 text-[var(--accent)]" />
-                      项目扩展资源带入位（架构已预留）
+                  <div className="h-44 rounded-xl border border-dashed border-[var(--border-strong)] flex flex-col items-center justify-center gap-1.5 text-center px-6">
+                    <FileCode2 className="w-5 h-5 text-[var(--text-muted)] opacity-60" />
+                    <div className="text-xs font-medium text-[var(--text-secondary)]">
+                      配置文件 / 环境变量 / 脚本扩展位
                     </div>
-                    <p className="text-xs text-[var(--text-muted)] leading-relaxed m-0 max-w-2xl">
-                      当前项目已支持自动带入所选 SSH 机器的端口转发隧道与关联数据库资产；后续引入的本地配置文件（如 <code>.env</code> 环境变量模板、Nginx/Kubeconfig 片段、项目启动脚本）也将以同样方式挂载到资产或项目下，配合「一键开启」完成整套本地环境自动化搭建。
-                    </p>
+                    <div className="text-[11.5px] text-[var(--text-muted)]">
+                      后续挂载到机器的配置文件与脚本将自动带入此处
+                    </div>
                   </div>
                 </TabsContent>
               </Tabs>
@@ -1016,8 +924,8 @@ export function ProjectManagerView({
           if (!open) setDeleteTarget(null);
         }}
         title={`删除项目「${deleteTarget?.name ?? ""}」？`}
-        description="删除项目不会删除资产库中的 SSH 机器和数据库连接，仅移除该项目的编排关系。"
-        confirmText="确认删除"
+        description="仅移除项目编排关系，资产库中的 SSH 机器和数据库均保留。"
+        confirmText="删除"
         danger
         onConfirm={async () => {
           if (!deleteTarget) return;

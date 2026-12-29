@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Server,
 } from "lucide-react";
-import { Badge, Button, Select } from "@/components/ui/primitives";
+import { Button, Select } from "@/components/ui/primitives";
 import { getMachineMetrics } from "@/lib/tauri";
 import {
   formatBytes,
@@ -147,35 +147,34 @@ export function MachineMonitorPanel({ machine }: MachineMonitorPanelProps) {
   return (
     <div className="space-y-4">
       {/* Monitor Control Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Activity className="w-4 h-4 text-[var(--accent)]" />
-          <span className="text-xs font-semibold text-[var(--text-primary)]">
-            实时主机状态监控（免 Agent · SSH 采集）
-          </span>
-          {snapshot && (
-            <Badge variant="success" className="font-mono">
-              RTT {snapshot.rttMs} ms · {formatTimeShort(snapshot.collectedAt)}
-            </Badge>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <Activity className="w-3.5 h-3.5 text-[var(--accent)]" />
+          {snapshot ? (
+            <span className="font-mono text-[var(--text-secondary)]">
+              RTT {snapshot.rttMs}ms · {formatTimeShort(snapshot.collectedAt)}
+            </span>
+          ) : (
+            <span>SSH 实时状态</span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="w-32">
+        <div className="flex items-center gap-1.5">
+          <div className="w-24">
             <Select
               value={intervalSec}
               onValueChange={setIntervalSec}
               options={[
-                { value: "0", label: "手动刷新" },
-                { value: "3", label: "每 3 秒刷新" },
-                { value: "5", label: "每 5 秒刷新" },
-                { value: "10", label: "每 10 秒刷新" },
+                { value: "0", label: "手动" },
+                { value: "3", label: "3s" },
+                { value: "5", label: "5s" },
+                { value: "10", label: "10s" },
               ]}
             />
           </div>
-          <Button variant="primary" size="sm" loading={loading} onClick={collect}>
+          <Button variant="secondary" size="sm" loading={loading} onClick={collect}>
             <RefreshCw className="w-3.5 h-3.5" />
-            立即采集
+            刷新
           </Button>
         </div>
       </div>

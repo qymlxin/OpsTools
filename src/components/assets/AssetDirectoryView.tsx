@@ -72,71 +72,43 @@ export function AssetDirectoryView({
         res.success ? "success" : "error",
       );
     } catch (e) {
-      onNotify(`${db.name} 测连失败: ${String(e)}`, "error");
+      onNotify(`${db.name}: ${String(e)}`, "error");
     } finally {
       setTestingDbId(null);
     }
   };
 
-  const kindLabel =
-    group.kind === "tag"
-      ? "TAG 目录"
-      : group.kind === "project"
-        ? "项目目录"
-        : group.kind === "untagged"
-          ? "未打标签"
-          : group.kind === "unassigned"
-            ? "未归属项目"
-            : "根目录";
-
   const total = group.machines.length + group.databases.length;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      {/* Directory Header */}
-      <header className="shrink-0 px-5 py-4 bg-[var(--bg-sidebar)] border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] mb-1">
-            <span>资产目录</span>
-            <span>/</span>
-            <Badge variant="neutral">{kindLabel}</Badge>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {group.kind === "all" ? (
-              <Layers className="w-4 h-4 text-[var(--text-secondary)]" />
-            ) : (
-              <FolderOpen
-                className="w-4 h-4"
-                style={{
-                  color: group.color || "var(--text-muted)",
-                  fill: group.color ? `${group.color}2e` : "transparent",
-                }}
-              />
-            )}
-            <h2 className="text-[15px] font-semibold text-[var(--text-primary)] m-0">
-              {group.title}
-            </h2>
-            <Badge variant="neutral" className="font-mono">
-              {group.machines.length} SSH · {group.databases.length} DB
-            </Badge>
-            {activeMachines.length > 0 && (
-              <Badge variant="success" className="font-mono">
-                {activeMachines.length} 运行中
-              </Badge>
-            )}
-          </div>
-          {group.subtitle && (
-            <p className="text-xs text-[var(--text-muted)] mt-1 m-0">
-              {group.subtitle}
-            </p>
+      {/* Clean Single-Row Header */}
+      <header className="shrink-0 h-14 px-6 bg-[var(--bg-card)] border-b border-[var(--border)] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          {group.kind === "all" ? (
+            <Layers className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
+          ) : (
+            <FolderOpen
+              className="w-4 h-4 shrink-0"
+              style={{
+                color: group.color || "var(--text-muted)",
+                fill: group.color ? `${group.color}28` : "transparent",
+              }}
+            />
           )}
+          <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate m-0">
+            {group.title}
+          </h2>
+          <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
+            {total}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-1.5 shrink-0">
           {group.kind === "tag" && (
-            <Button variant="secondary" size="sm" onClick={onManageTags}>
+            <Button variant="ghost" size="sm" onClick={onManageTags}>
               <TagIcon className="w-3.5 h-3.5" />
-              管理 TAG
+              标签
             </Button>
           )}
           {activeMachines.length > 0 && (
@@ -148,304 +120,211 @@ export function AssetDirectoryView({
               }
             >
               <Square className="w-3 h-3" />
-              停止本目录隧道 ({activeMachines.length})
+              停全部 ({activeMachines.length})
             </Button>
           )}
           <Button variant="secondary" size="sm" onClick={onCreateDatabase}>
             <Plus className="w-3.5 h-3.5" />
-            新建数据库
+            数据库
           </Button>
           <Button variant="primary" size="sm" onClick={onCreateMachine}>
             <Plus className="w-3.5 h-3.5" />
-            新建 SSH 机器
+            SSH
           </Button>
         </div>
       </header>
 
-      {/* Directory Content Table */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      {/* Clean Content Area */}
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
         {total === 0 ? (
-          <div className="h-64 rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-card)]/40 flex flex-col items-center justify-center gap-3 text-center p-6">
-            <div className="w-11 h-11 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-              <Layers className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-sm font-medium text-[var(--text-primary)]">
-                当前目录下暂无运维资产
-              </div>
-              <div className="text-xs text-[var(--text-muted)] mt-1">
-                可在此新建 SSH 机器（支持端口转发与主机状态监控）或数据库连接（支持 MySQL / PG / Redis / Mongo 等 11 种引擎）
-              </div>
-            </div>
+          <div className="h-56 rounded-xl border border-dashed border-[var(--border-strong)] flex flex-col items-center justify-center gap-3">
+            <span className="text-xs text-[var(--text-muted)]">
+              当前目录暂无资产
+            </span>
             <div className="flex items-center gap-2">
-              <Button variant="primary" size="md" onClick={onCreateMachine}>
+              <Button variant="primary" size="sm" onClick={onCreateMachine}>
                 <Plus className="w-3.5 h-3.5" />
-                新建 SSH 机器
+                新建 SSH
               </Button>
-              <Button variant="secondary" size="md" onClick={onCreateDatabase}>
+              <Button variant="secondary" size="sm" onClick={onCreateDatabase}>
                 <Plus className="w-3.5 h-3.5" />
-                新建数据库连接
+                新建数据库
               </Button>
             </div>
           </div>
         ) : (
           <>
-            {/* SSH Machines Table */}
+            {/* SSH Machines */}
             {group.machines.length > 0 && (
               <section className="space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                  <Server className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>SSH 机器 ({group.machines.length})</span>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11.5px] font-medium text-[var(--text-muted)] uppercase tracking-wider">
+                    SSH 机器 · {group.machines.length}
+                  </span>
                 </div>
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[11.5px] text-[var(--text-muted)] whitespace-nowrap">
-                        <th className="py-2.5 px-4 font-medium">机器名称</th>
-                        <th className="py-2.5 px-3 font-medium">TAG</th>
-                        <th className="py-2.5 px-3 font-medium">连接目标</th>
-                        <th className="py-2.5 px-3 font-medium">转发规则</th>
-                        <th className="py-2.5 px-3 font-medium">状态</th>
-                        <th className="py-2.5 px-4 font-medium text-right">
-                          操作
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.machines.map((m) => {
-                        const rt = runtimeStates[m.id];
-                        const st = rt?.status ?? "stopped";
-                        const active = st === "running" || st === "starting";
-                        const enabledRules = m.tunnels.filter(
-                          (t) => t.enabled,
-                        ).length;
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden">
+                  <div className="divide-y divide-[var(--border)]">
+                    {group.machines.map((m) => {
+                      const rt = runtimeStates[m.id];
+                      const st = rt?.status ?? "stopped";
+                      const active = st === "running" || st === "starting";
+                      const enabledRules = m.tunnels.filter(
+                        (t) => t.enabled,
+                      ).length;
 
-                        return (
-                          <tr
-                            key={m.id}
-                            onClick={() => onSelectMachine(m.id)}
-                            className="border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--bg-hover)]/60 cursor-pointer transition-colors"
-                          >
-                            <td className="py-3 px-4">
+                      return (
+                        <div
+                          key={m.id}
+                          onClick={() => onSelectMachine(m.id)}
+                          className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <div className="relative shrink-0">
+                              <Server
+                                className="w-4 h-4"
+                                style={{
+                                  color: active
+                                    ? "var(--success)"
+                                    : "var(--text-muted)",
+                                }}
+                              />
+                              {active && (
+                                <span className="absolute -right-0.5 -top-0.5 w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                <Server
-                                  className="w-3.5 h-3.5 shrink-0"
-                                  style={{
-                                    color: active
-                                      ? "var(--success)"
-                                      : "var(--text-secondary)",
-                                  }}
-                                />
-                                <span className="font-medium text-xs text-[var(--text-primary)]">
+                                <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                                   {m.name}
                                 </span>
-                              </div>
-                              {m.description && (
-                                <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[220px] pl-5.5 mt-0.5">
-                                  {m.description}
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <TagDots
+                                    tagIds={m.tagIds}
+                                    tagsMap={tagsMap}
+                                    size={7}
+                                  />
                                 </div>
-                              )}
-                            </td>
-                            <td
-                              className="py-3 px-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <TagDots
-                                tagIds={m.tagIds}
-                                tagsMap={tagsMap}
-                                size={9}
-                              />
-                            </td>
-                            <td className="py-3 px-3 font-mono text-xs text-[var(--text-secondary)]">
-                              {formatSshTarget(m)}
-                            </td>
-                            <td className="py-3 px-3 font-mono text-xs text-[var(--text-secondary)]">
-                              {enabledRules} / {m.tunnels.length} 条
-                            </td>
-                            <td className="py-3 px-3">
-                              <Badge
-                                variant={
-                                  st === "running"
-                                    ? "success"
-                                    : st === "starting"
-                                      ? "warning"
-                                      : st === "error"
-                                        ? "danger"
-                                        : "neutral"
-                                }
-                              >
-                                {st === "running"
-                                  ? "运行中"
-                                  : st === "starting"
-                                    ? "连接中..."
-                                    : st === "error"
-                                      ? "异常"
-                                      : "未启动"}
-                              </Badge>
-                            </td>
-                            <td
-                              className="py-3 px-4 text-right whitespace-nowrap"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center gap-1.5">
-                                <Button
-                                  variant={active ? "danger-outline" : "primary"}
-                                  size="xs"
-                                  loading={Boolean(busyMachineIds[m.id])}
-                                  onClick={() => onToggleMachine(m)}
-                                >
-                                  {active ? (
-                                    <>
-                                      <Square className="w-2.5 h-2.5" />
-                                      停止
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Play className="w-2.5 h-2.5" />
-                                      启动
-                                    </>
-                                  )}
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  onClick={() => onSelectMachine(m.id)}
-                                >
-                                  详情 →
-                                </Button>
                               </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                              <div className="text-[11.5px] font-mono text-[var(--text-muted)] truncate mt-0.5">
+                                {formatSshTarget(m)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-4 shrink-0">
+                            <span className="text-[11.5px] font-mono text-[var(--text-muted)] hidden sm:inline">
+                              {enabledRules}/{m.tunnels.length} 隧道
+                            </span>
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <Button
+                                variant={active ? "danger-outline" : "secondary"}
+                                size="xs"
+                                loading={Boolean(busyMachineIds[m.id])}
+                                onClick={() => onToggleMachine(m)}
+                              >
+                                {active ? (
+                                  <>
+                                    <Square className="w-2.5 h-2.5" />
+                                    停止
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="w-2.5 h-2.5" />
+                                    启动
+                                  </>
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             )}
 
-            {/* Database Assets Table */}
+            {/* Databases */}
             {group.databases.length > 0 && (
               <section className="space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
-                  <Database className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>数据库连接 ({group.databases.length})</span>
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11.5px] font-medium text-[var(--text-muted)] uppercase tracking-wider">
+                    数据库 · {group.databases.length}
+                  </span>
                 </div>
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-[var(--border)] bg-[var(--bg-subtle)] text-[11.5px] text-[var(--text-muted)] whitespace-nowrap">
-                        <th className="py-2.5 px-4 font-medium">连接名称</th>
-                        <th className="py-2.5 px-3 font-medium">类型</th>
-                        <th className="py-2.5 px-3 font-medium">TAG</th>
-                        <th className="py-2.5 px-3 font-medium">地址 / 通道</th>
-                        <th className="py-2.5 px-3 font-medium">最近检测</th>
-                        <th className="py-2.5 px-4 font-medium text-right">
-                          操作
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.databases.map((db) => {
-                        const eng = DB_ENGINE_MAP[db.dbType];
-                        const testRes = dbTestResults[db.id];
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] overflow-hidden">
+                  <div className="divide-y divide-[var(--border)]">
+                    {group.databases.map((db) => {
+                      const eng = DB_ENGINE_MAP[db.dbType];
+                      const res = dbTestResults[db.id];
 
-                        return (
-                          <tr
-                            key={db.id}
-                            onClick={() => onSelectDatabase(db.id)}
-                            className="border-b border-[var(--border)] last:border-b-0 hover:bg-[var(--bg-hover)]/60 cursor-pointer transition-colors"
-                          >
-                            <td className="py-3 px-4">
+                      return (
+                        <div
+                          key={db.id}
+                          onClick={() => onSelectDatabase(db.id)}
+                          className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-[var(--bg-hover)] cursor-pointer transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <Database
+                              className="w-4 h-4 shrink-0"
+                              style={{ color: eng.color }}
+                            />
+                            <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                <Database
-                                  className="w-3.5 h-3.5 shrink-0"
-                                  style={{ color: eng.color }}
-                                />
-                                <span className="font-medium text-xs text-[var(--text-primary)]">
+                                <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
                                   {db.name}
                                 </span>
-                              </div>
-                              {db.description && (
-                                <div className="text-[11px] text-[var(--text-muted)] truncate max-w-[220px] pl-5.5 mt-0.5">
-                                  {db.description}
+                                <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                                  {eng.shortLabel}
+                                </span>
+                                <div onClick={(e) => e.stopPropagation()}>
+                                  <TagDots
+                                    tagIds={db.tagIds}
+                                    tagsMap={tagsMap}
+                                    size={7}
+                                  />
                                 </div>
-                              )}
-                            </td>
-                            <td className="py-3 px-3">
-                              <Badge variant="neutral" className="font-mono">
-                                {eng.label}
-                              </Badge>
-                            </td>
-                            <td
-                              className="py-3 px-3"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <TagDots
-                                tagIds={db.tagIds}
-                                tagsMap={tagsMap}
-                                size={9}
-                              />
-                            </td>
-                            <td className="py-3 px-3 font-mono text-xs text-[var(--text-secondary)]">
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              </div>
+                              <div className="text-[11.5px] font-mono text-[var(--text-muted)] truncate mt-0.5 flex items-center gap-2">
                                 <span>
                                   {eng.isFileBased
                                     ? db.filePath
-                                    : `${db.host}:${db.port}`}
+                                    : `${db.host}:${db.port}${db.database ? `/${db.database}` : ""}`}
                                 </span>
                                 {db.sshTunnel.enabled && (
-                                  <Badge variant="accent">经 SSH</Badge>
-                                )}
-                                {db.ssl.enabled && (
-                                  <Badge variant="neutral">SSL</Badge>
+                                  <span className="text-[var(--accent)]">
+                                    · SSH
+                                  </span>
                                 )}
                               </div>
-                            </td>
-                            <td className="py-3 px-3">
-                              {testRes ? (
-                                <Badge
-                                  variant={testRes.success ? "success" : "danger"}
-                                  className="font-mono"
-                                >
-                                  {testRes.success
-                                    ? `通 · ${testRes.latencyMs}ms`
-                                    : "失败"}
-                                </Badge>
-                              ) : (
-                                <span className="text-xs text-[var(--text-muted)]">
-                                  -
-                                </span>
-                              )}
-                            </td>
-                            <td
-                              className="py-3 px-4 text-right whitespace-nowrap"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center gap-1.5">
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  loading={testingDbId === db.id}
-                                  onClick={() => handleQuickTestDb(db)}
-                                >
-                                  <PlugZap className="w-3 h-3" />
-                                  测连
-                                </Button>
-                                <Button
-                                  variant="secondary"
-                                  size="xs"
-                                  onClick={() => onSelectDatabase(db.id)}
-                                >
-                                  详情 →
-                                </Button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            {res && (
+                              <Badge
+                                variant={res.success ? "success" : "danger"}
+                                className="font-mono"
+                              >
+                                {res.success ? `${res.latencyMs}ms` : "失败"}
+                              </Badge>
+                            )}
+                            <div onClick={(e) => e.stopPropagation()}>
+                              <Button
+                                variant="secondary"
+                                size="xs"
+                                loading={testingDbId === db.id}
+                                onClick={() => handleQuickTestDb(db)}
+                              >
+                                <PlugZap className="w-3 h-3" />
+                                测连
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </section>
             )}

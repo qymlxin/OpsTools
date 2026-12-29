@@ -265,76 +265,74 @@ function AppShell() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Far-left Global Tool Rail */}
-      <nav className="w-[54px] shrink-0 flex flex-col items-center justify-between py-3 bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
-        <div className="flex flex-col items-center gap-2">
+      {/* Far-left Slim Icon Rail */}
+      <nav className="w-12 shrink-0 flex flex-col items-center justify-between py-3 bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
+        <div className="flex flex-col items-center gap-1.5">
           <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center mb-2 text-white shadow-sm"
+            className="w-8 h-8 rounded-lg flex items-center justify-center mb-2 text-white"
             style={{
-              background: "linear-gradient(145deg, #2563eb 0%, #0ea5a4 100%)",
+              background: "linear-gradient(145deg, #2563eb 0%, #0d9488 100%)",
             }}
-            title="Ops Tools v2"
+            title="Ops Tools"
           >
             <Terminal className="w-4 h-4" />
           </div>
 
-          <Tooltip content="资产目录（SSH 机器 & 数据库）" side="right">
+          <Tooltip content="资产目录（SSH / 数据库）" side="right">
             <button
               type="button"
               onClick={() => setActiveModule("assets")}
               className={cn(
-                "relative w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer",
+                "relative w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer",
                 activeModule === "assets"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                  ? "bg-[var(--bg-selected)] text-[var(--text-primary)]"
+                  : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               )}
             >
-              <Server className="w-4 h-4" />
-              <span className="text-[10px] leading-none">资产</span>
+              <Server className="w-[17px] h-[17px]" />
               {runningCount > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--success)] text-white text-[10px] font-mono font-bold flex items-center justify-center">
+                <span className="absolute -right-0.5 -top-0.5 min-w-[14px] h-3.5 px-1 rounded-full bg-[var(--success)] text-white text-[9.5px] font-mono font-bold flex items-center justify-center">
                   {runningCount}
                 </span>
               )}
             </button>
           </Tooltip>
 
-          <Tooltip content="项目管理（本地环境一键编排）" side="right">
+          <Tooltip content="项目管理" side="right">
             <button
               type="button"
               onClick={() => setActiveModule("projects")}
               className={cn(
-                "w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer",
+                "w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer",
                 activeModule === "projects"
-                  ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
-                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                  ? "bg-[var(--bg-selected)] text-[var(--text-primary)]"
+                  : "text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               )}
             >
-              <Boxes className="w-4 h-4" />
-              <span className="text-[10px] leading-none">项目</span>
+              <Boxes className="w-[17px] h-[17px]" />
             </button>
           </Tooltip>
         </div>
 
-        <div className="flex flex-col items-center gap-1.5">
-          <Tooltip content="配置备份 / 导出 / 导入" side="right">
+        <div className="flex flex-col items-center gap-1">
+          <Tooltip content="配置迁移" side="right">
             <button
               type="button"
               onClick={() => setTransferOpen(true)}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <FolderUp className="w-4 h-4" />
             </button>
           </Tooltip>
 
           <Tooltip
-            content={`切换为${theme === "dark" ? "浅色" : "深色"}模式`}
+            content={theme === "dark" ? "浅色模式" : "深色模式"}
             side="right"
           >
             <button
               type="button"
               onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               {theme === "dark" ? (
                 <Sun className="w-4 h-4" />
@@ -346,25 +344,25 @@ function AppShell() {
 
           {isTauriRuntime() && (
             <>
-              <div className="w-5 h-px bg-[var(--border)] my-1" />
-              <Tooltip content="隐藏到后台（状态栏常驻）" side="right">
+              <div className="w-4 h-px bg-[var(--border)] my-1" />
+              <Tooltip content="隐藏到状态栏" side="right">
                 <button
                   type="button"
                   onClick={() => hideWindowToTray()}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   <EyeOff className="w-4 h-4" />
                 </button>
               </Tooltip>
 
-              <Tooltip content="退出应用" side="right">
+              <Tooltip content="退出" side="right">
                 <button
                   type="button"
                   onClick={() => {
                     if (runningCount > 0) setQuitConfirmOpen(true);
                     else quitApp();
                   }}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer"
+                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer"
                 >
                   <Power className="w-4 h-4" />
                 </button>

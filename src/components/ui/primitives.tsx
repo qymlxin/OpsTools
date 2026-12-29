@@ -531,7 +531,7 @@ export function Select({
   );
 }
 
-/* ==================== Tabs ==================== */
+/* ==================== Underline Tabs (Calm & High-Design) ==================== */
 export const Tabs = TabsPrimitive.Root;
 
 export function TabsList({
@@ -544,7 +544,7 @@ export function TabsList({
   return (
     <TabsPrimitive.List
       className={cn(
-        "inline-flex items-center gap-1 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]",
+        "inline-flex items-center gap-4 border-b border-transparent",
         className,
       )}
     >
@@ -566,7 +566,7 @@ export function TabsTrigger({
     <TabsPrimitive.Trigger
       value={value}
       className={cn(
-        "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium text-[var(--text-secondary)] transition-colors cursor-pointer data-[state=active]:bg-[var(--bg-card)] data-[state=active]:text-[var(--text-primary)] data-[state=active]:shadow-xs",
+        "relative inline-flex items-center gap-1.5 pb-2 pt-1 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer whitespace-nowrap data-[state=active]:text-[var(--text-primary)] after:content-[''] after:absolute after:left-0 after:right-0 after:bottom-0 after:h-[2px] after:rounded-full after:bg-transparent data-[state=active]:after:bg-[var(--accent)]",
         className,
       )}
     >

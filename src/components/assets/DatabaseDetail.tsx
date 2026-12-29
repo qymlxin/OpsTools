@@ -25,6 +25,8 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
+  TagDots,
+  Tooltip,
 } from "@/components/ui/primitives";
 import {
   buildDatabaseCliCommand,
@@ -62,7 +64,6 @@ export function DatabaseDetail({
   tagsMap,
   machinesMap,
   relatedProjects,
-  onBreadcrumbAll,
   onBreadcrumbGroup,
   onJumpToMachine,
   onJumpToProject,
@@ -77,9 +78,6 @@ export function DatabaseDetail({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const engine = DB_ENGINE_MAP[database.dbType];
-  const dbTags = database.tagIds
-    .map((id) => tagsMap.get(id))
-    .filter((t): t is Tag => Boolean(t));
   const jumpMachine =
     database.sshTunnel.enabled && database.sshTunnel.mode === "machine"
       ? machinesMap.get(database.sshTunnel.machineId)
@@ -120,122 +118,48 @@ export function DatabaseDetail({
 
   return (
     <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-      <header className="shrink-0 px-5 py-4 bg-[var(--bg-sidebar)] border-b border-[var(--border)] space-y-3">
-        <div className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)] flex-wrap">
-          <button
-            type="button"
-            onClick={onBreadcrumbAll}
-            className="hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            全部运维资产
-          </button>
-          {parentGroup && (
-            <>
-              <span>/</span>
-              <button
-                type="button"
-                onClick={() => onBreadcrumbGroup(parentGroup.key)}
-                className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {parentGroup.color && (
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: parentGroup.color }}
-                  />
-                )}
-                <span>{parentGroup.title}</span>
-              </button>
-            </>
-          )}
-          <span>/</span>
-          <span className="text-[var(--text-primary)] font-medium">
-            {database.name}
-          </span>
-          <Badge variant="neutral">{engine.label}</Badge>
-        </div>
-
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Database
-                className="w-4 h-4 shrink-0"
-                style={{ color: engine.color }}
-              />
-              <h2 className="text-[15px] font-semibold text-[var(--text-primary)] m-0">
-                {database.name}
-              </h2>
-              <Badge variant="neutral">{engine.category}</Badge>
-              {database.advanced.readOnly && (
-                <Badge variant="warning">只读</Badge>
-              )}
-              {database.sshTunnel.enabled && (
-                <Badge variant="accent">经 SSH 隧道</Badge>
-              )}
-              {database.ssl.enabled && (
-                <Badge variant="success">
-                  <ShieldCheck className="w-3 h-3" />
-                  SSL ({database.ssl.mode})
-                </Badge>
-              )}
-            </div>
-
-            {database.description && (
-              <p className="text-xs text-[var(--text-muted)] m-0">
-                {database.description}
-              </p>
+      {/* Clean 2-Line Header */}
+      <header className="shrink-0 px-6 py-4 bg-[var(--bg-card)] border-b border-[var(--border)] space-y-1.5">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Database
+              className="w-4 h-4 shrink-0"
+              style={{ color: engine.color }}
+            />
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)] truncate m-0">
+              {database.name}
+            </h2>
+            <span className="text-xs font-mono text-[var(--text-muted)] shrink-0">
+              {engine.label}
+            </span>
+            <TagDots tagIds={database.tagIds} tagsMap={tagsMap} size={8} />
+            {database.advanced.readOnly && <Badge variant="warning">只读</Badge>}
+            {database.ssl.enabled && (
+              <Badge variant="success">
+                <ShieldCheck className="w-3 h-3" />
+                SSL
+              </Badge>
             )}
-
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-              {dbTags.map((t) => (
-                <span
-                  key={t.id}
-                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-app)] border border-[var(--border)] text-[11.5px] text-[var(--text-secondary)]"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: t.color }}
-                  />
-                  {t.name}
-                </span>
-              ))}
-
-              {relatedProjects.length > 0 && (
-                <div className="inline-flex items-center gap-1.5 ml-1">
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    关联项目：
-                  </span>
-                  {relatedProjects.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => onJumpToProject(p.id)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] border border-[var(--border)] text-[11.5px] cursor-pointer"
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ backgroundColor: p.color }}
-                      />
-                      {p.name}
-                      <ExternalLink className="w-2.5 h-2.5 text-[var(--text-muted)]" />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <Button variant="primary" size="sm" loading={testing} onClick={handleTest}>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={testing}
+              onClick={handleTest}
+            >
               <PlugZap className="w-3.5 h-3.5" />
-              测试连通性
+              测连
             </Button>
-            <Button variant="secondary" size="sm" onClick={onEdit}>
-              <Pencil className="w-3.5 h-3.5" />
-              编辑配置
-            </Button>
+            <Tooltip content="编辑连接">
+              <Button variant="ghost" size="icon" onClick={onEdit}>
+                <Pencil className="w-3.5 h-3.5" />
+              </Button>
+            </Tooltip>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="secondary" size="icon">
+                <Button variant="ghost" size="icon">
                   <MoreHorizontal className="w-4 h-4" />
                 </Button>
               </DropdownMenuTrigger>
@@ -248,7 +172,7 @@ export function DatabaseDetail({
                   onSelect={() => handleCopy("uri", uri, "连接 URI")}
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  复制连接 URI
+                  复制 URI
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onSelect={() => handleCopy("cli", cliCmd, " CLI 命令")}
@@ -259,21 +183,68 @@ export function DatabaseDetail({
                 <DropdownMenuSeparator />
                 <DropdownMenuItem danger onSelect={onDelete}>
                   <Trash2 className="w-3.5 h-3.5" />
-                  删除数据库资产
+                  删除连接
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
+
+        <div className="flex items-center justify-between gap-3 text-[11.5px] text-[var(--text-muted)]">
+          <div className="flex items-center gap-2 font-mono min-w-0 truncate">
+            <span className="text-[var(--text-secondary)] select-text truncate">
+              {engine.isFileBased
+                ? database.filePath
+                : `${database.host}:${database.port}${database.database ? ` / ${database.database}` : ""}`}
+            </span>
+            {database.sshTunnel.enabled && jumpMachine && (
+              <button
+                type="button"
+                onClick={() => onJumpToMachine(jumpMachine.id)}
+                className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer shrink-0 font-sans"
+              >
+                <Server className="w-3 h-3" />
+                经 {jumpMachine.name} ↗
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {parentGroup && (
+              <button
+                type="button"
+                onClick={() => onBreadcrumbGroup(parentGroup.key)}
+                className="text-[11px] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                ← {parentGroup.title}
+              </button>
+            )}
+            {relatedProjects.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => onJumpToProject(p.id)}
+                className="inline-flex items-center gap-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--accent)] cursor-pointer"
+              >
+                <span
+                  className="w-1.5 h-1.5 rounded-full"
+                  style={{ backgroundColor: p.color }}
+                />
+                {p.name}
+                <ExternalLink className="w-2.5 h-2.5 opacity-60" />
+              </button>
+            ))}
+          </div>
+        </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto p-5 space-y-4">
+      <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
         {testResult && (
           <div
-            className={`px-4 py-3 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+            className={`px-3.5 py-2.5 rounded-lg text-xs flex items-center justify-between gap-3 ${
               testResult.success
-                ? "bg-[var(--success-soft)] border-[var(--success)]/40 text-[var(--success)]"
-                : "bg-[var(--danger-soft)] border-[var(--danger)]/40 text-[var(--danger)]"
+                ? "bg-[var(--success-soft)] text-[var(--success)]"
+                : "bg-[var(--danger-soft)] text-[var(--danger)]"
             }`}
           >
             <div className="flex items-center gap-2 min-w-0">
@@ -282,216 +253,112 @@ export function DatabaseDetail({
               ) : (
                 <XCircle className="w-4 h-4 shrink-0" />
               )}
-              <div>
-                <div className="font-semibold">{testResult.message}</div>
-                {testResult.serverInfo && (
-                  <div className="text-[11px] opacity-85 font-mono">
-                    {testResult.serverInfo}
-                  </div>
-                )}
-              </div>
+              <span className="font-medium truncate">{testResult.message}</span>
             </div>
-            <Badge variant={testResult.success ? "success" : "danger"} className="font-mono">
-              {testResult.latencyMs} ms
-            </Badge>
+            <span className="font-mono shrink-0">{testResult.latencyMs} ms</span>
           </div>
         )}
 
-        {/* Structured Connection Details Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] space-y-3">
-            <div className="text-xs font-semibold text-[var(--text-primary)]">
-              常规连接参数
-            </div>
-            <dl className="grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs m-0">
-              <div>
-                <dt className="text-[11px] text-[var(--text-muted)]">引擎</dt>
-                <dd className="font-medium mt-0.5 m-0">{engine.label}</dd>
+        {/* Clean Key-Value Spec Card */}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] divide-y divide-[var(--border)]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-[var(--border)]">
+            <div className="p-3.5">
+              <div className="text-[11px] text-[var(--text-muted)]">地址</div>
+              <div className="text-xs font-mono text-[var(--text-primary)] mt-1 truncate select-text">
+                {engine.isFileBased
+                  ? database.filePath || "-"
+                  : `${database.host}:${database.port}`}
               </div>
-              {engine.isFileBased ? (
-                <div className="col-span-2">
-                  <dt className="text-[11px] text-[var(--text-muted)]">文件路径</dt>
-                  <dd className="font-mono mt-0.5 m-0 break-all select-text">
-                    {database.filePath || "-"}
-                  </dd>
-                </div>
-              ) : (
-                <>
-                  <div>
-                    <dt className="text-[11px] text-[var(--text-muted)]">
-                      主机 / 端口
-                    </dt>
-                    <dd className="font-mono mt-0.5 m-0 select-text">
-                      {database.host}:{database.port}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-[var(--text-muted)]">
-                      {engine.dbFieldLabel}
-                    </dt>
-                    <dd className="font-mono mt-0.5 m-0 select-text">
-                      {database.database || "-"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-[var(--text-muted)]">
-                      用户名
-                    </dt>
-                    <dd className="font-mono mt-0.5 m-0 select-text">
-                      {database.username || "-"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-[var(--text-muted)]">
-                      密码状态
-                    </dt>
-                    <dd className="font-mono mt-0.5 m-0">
-                      {database.password ? "已配置 (••••••••)" : "未设置"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-[var(--text-muted)]">
-                      超时 / 附加
-                    </dt>
-                    <dd className="font-mono mt-0.5 m-0">
-                      {database.advanced.connectTimeoutSecs}s
-                      {database.advanced.charset ? ` · ${database.advanced.charset}` : ""}
-                      {database.advanced.schema ? ` · ${database.advanced.schema}` : ""}
-                      {database.advanced.tenant ? ` · tenant:${database.advanced.tenant}` : ""}
-                    </dd>
-                  </div>
-                </>
-              )}
-            </dl>
+            </div>
+            <div className="p-3.5">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {engine.dbFieldLabel}
+              </div>
+              <div className="text-xs font-mono text-[var(--text-primary)] mt-1 truncate select-text">
+                {database.database || "-"}
+              </div>
+            </div>
+            <div className="p-3.5">
+              <div className="text-[11px] text-[var(--text-muted)]">账号</div>
+              <div className="text-xs font-mono text-[var(--text-primary)] mt-1 truncate select-text">
+                {database.username || "-"}
+                {database.password ? " · ••••" : ""}
+              </div>
+            </div>
+            <div className="p-3.5">
+              <div className="text-[11px] text-[var(--text-muted)]">
+                通道 / 安全
+              </div>
+              <div className="text-xs text-[var(--text-primary)] mt-1 truncate">
+                {database.sshTunnel.enabled ? "SSH 隧道" : "直连"}
+                {database.ssl.enabled ? ` · SSL (${database.ssl.mode})` : ""}
+              </div>
+            </div>
           </div>
 
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] space-y-3">
-            <div className="text-xs font-semibold text-[var(--text-primary)]">
-              SSH 通道与 SSL 安全配置
+          {/* URI Row */}
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 flex items-center gap-3">
+              <span className="text-[11px] font-medium text-[var(--text-muted)] w-8 shrink-0">
+                URI
+              </span>
+              <span className="font-mono text-xs text-[var(--text-primary)] truncate select-text">
+                {uri}
+              </span>
             </div>
-            <div className="space-y-2.5 text-xs">
-              <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-                <div className="text-[11px] text-[var(--text-muted)] mb-1">
-                  SSH 隧道
-                </div>
-                {!database.sshTunnel.enabled ? (
-                  <div className="text-[var(--text-secondary)]">
-                    直连模式（未启用 SSH 隧道）
-                  </div>
-                ) : jumpMachine ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Server className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                      <span className="font-medium truncate">
-                        {jumpMachine.name}
-                      </span>
-                      <span className="font-mono text-[var(--text-muted)] truncate">
-                        ({jumpMachine.connection.host})
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      onClick={() => onJumpToMachine(jumpMachine.id)}
-                    >
-                      查看机器 ↗
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="font-mono text-[var(--text-secondary)]">
-                    自定义：{database.sshTunnel.username ? `${database.sshTunnel.username}@` : ""}
-                    {database.sshTunnel.host}:{database.sshTunnel.port}
-                  </div>
-                )}
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-                <div className="text-[11px] text-[var(--text-muted)] mb-1">
-                  SSL / TLS
-                </div>
-                {database.ssl.enabled ? (
-                  <div className="font-mono text-[var(--text-secondary)] space-y-0.5">
-                    <div>模式：{database.ssl.mode}</div>
-                    {database.ssl.caCert && (
-                      <div className="truncate">CA: {database.ssl.caCert}</div>
+            <div className="flex items-center gap-1 shrink-0">
+              {database.password && (
+                <Tooltip content={showPwdUri ? "隐藏密码" : "显示密码"}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setShowPwdUri((v) => !v)}
+                  >
+                    {showPwdUri ? (
+                      <EyeOff className="w-3.5 h-3.5" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5" />
                     )}
-                  </div>
-                ) : (
-                  <div className="text-[var(--text-secondary)]">未启用 SSL</div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Quick Copy URI & CLI Commands */}
-        <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border)] space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[var(--text-primary)]">
-              快捷连接串与 CLI 命令
-            </span>
-            {database.password && (
+                  </Button>
+                </Tooltip>
+              )}
               <Button
                 variant="ghost"
-                size="xs"
-                onClick={() => setShowPwdUri((v) => !v)}
-              >
-                {showPwdUri ? (
-                  <EyeOff className="w-3 h-3" />
-                ) : (
-                  <Eye className="w-3 h-3" />
-                )}
-                {showPwdUri ? "隐藏密码" : "显示明文密码"}
-              </Button>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-              <div className="min-w-0 flex-1">
-                <div className="text-[10.5px] text-[var(--text-muted)] mb-0.5">
-                  标准连接 URI
-                </div>
-                <div className="font-mono text-xs text-[var(--text-primary)] break-all select-text">
-                  {uri}
-                </div>
-              </div>
-              <Button
-                variant="secondary"
                 size="xs"
                 onClick={() => handleCopy("uri", uri, "连接 URI")}
               >
                 {copiedKey === "uri" ? (
-                  <Check className="w-3 h-3 text-[var(--success)]" />
+                  <Check className="w-3.5 h-3.5 text-[var(--success)]" />
                 ) : (
-                  <Copy className="w-3 h-3" />
+                  <Copy className="w-3.5 h-3.5" />
                 )}
                 复制
               </Button>
             </div>
+          </div>
 
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-              <div className="min-w-0 flex-1">
-                <div className="text-[10.5px] text-[var(--text-muted)] mb-0.5">
-                  终端 CLI 命令
-                </div>
-                <div className="font-mono text-xs text-[var(--text-primary)] break-all select-text">
-                  {cliCmd}
-                </div>
-              </div>
-              <Button
-                variant="secondary"
-                size="xs"
-                onClick={() => handleCopy("cli", cliCmd, " CLI 命令")}
-              >
-                {copiedKey === "cli" ? (
-                  <Check className="w-3 h-3 text-[var(--success)]" />
-                ) : (
-                  <Copy className="w-3 h-3" />
-                )}
-                复制
-              </Button>
+          {/* CLI Row */}
+          <div className="px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 flex items-center gap-3">
+              <span className="text-[11px] font-medium text-[var(--text-muted)] w-8 shrink-0">
+                CLI
+              </span>
+              <span className="font-mono text-xs text-[var(--text-secondary)] truncate select-text">
+                {cliCmd}
+              </span>
             </div>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => handleCopy("cli", cliCmd, " CLI 命令")}
+            >
+              {copiedKey === "cli" ? (
+                <Check className="w-3.5 h-3.5 text-[var(--success)]" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              复制
+            </Button>
           </div>
         </div>
       </div>

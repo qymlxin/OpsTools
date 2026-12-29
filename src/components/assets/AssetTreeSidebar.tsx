@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   ChevronRight,
   Database,
   Folder,
@@ -11,13 +12,13 @@ import {
   X,
 } from "lucide-react";
 import {
-  Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   TagDots,
+  Tooltip,
 } from "@/components/ui/primitives";
 import { DB_ENGINE_MAP } from "@/lib/db-presets";
 import { cn } from "@/lib/utils";
@@ -72,8 +73,13 @@ interface AssetTreeSidebarProps {
   onStopAll: () => void;
 }
 
+const GROUP_LABELS: Record<AssetGroupBy, string> = {
+  tag: "按 TAG",
+  project: "按项目",
+  none: "平铺",
+};
+
 export function AssetTreeSidebar({
-  tags,
   tagsMap,
   machines,
   databases,
@@ -88,7 +94,6 @@ export function AssetTreeSidebar({
   onKindFilterChange,
   onSearchChange,
   onToggleExpand,
-  onExpandAll,
   onSelect,
   onCreateMachine,
   onCreateDatabase,
@@ -99,14 +104,17 @@ export function AssetTreeSidebar({
   const runningCount = Object.values(runtimeStates).filter(
     (s) => s.status === "running" || s.status === "starting",
   ).length;
-  const anyExpanded = groups.some((g) => expandedGroups[g.key] !== false);
 
   const isMachineActive = (id: string) => {
     const st = runtimeStates[id]?.status;
     return st === "running" || st === "starting";
   };
 
-  const renderMachineLeaf = (m: SshMachine, groupKey: string, isChild: boolean) => {
+  const renderMachineLeaf = (
+    m: SshMachine,
+    groupKey: string,
+    isChild: boolean,
+  ) => {
     const active = isMachineActive(m.id);
     const isExactSelected =
       selection.type === "machine" &&
@@ -127,19 +135,21 @@ export function AssetTreeSidebar({
         }
         className={cn(
           isChild && "tree-leaf",
-          "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md cursor-pointer transition-colors border",
+          "flex items-center justify-between gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
           isExactSelected
-            ? "bg-[var(--bg-card)] border-[var(--accent)] text-[var(--text-primary)] font-medium shadow-xs"
+            ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
             : isMirrorSelected
-              ? "bg-[var(--accent-soft)]/50 border-dashed border-[var(--accent)]/60 text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
+              ? "bg-[var(--bg-hover)] text-[var(--text-primary)]"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
         )}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className="relative shrink-0">
             <Server
               className="w-3.5 h-3.5"
-              style={{ color: active ? "var(--success)" : undefined }}
+              style={{
+                color: active ? "var(--success)" : "var(--text-muted)",
+              }}
             />
             {active && (
               <span className="absolute -right-0.5 -top-0.5 w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
@@ -147,8 +157,8 @@ export function AssetTreeSidebar({
           </div>
           <span
             className={cn(
-              "truncate text-xs",
-              active && "text-[var(--text-primary)] font-medium",
+              "truncate text-[12.5px]",
+              active && "text-[var(--text-primary)]",
             )}
           >
             {m.name}
@@ -158,13 +168,17 @@ export function AssetTreeSidebar({
           className="flex items-center shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          <TagDots tagIds={m.tagIds} tagsMap={tagsMap} size={7} />
+          <TagDots tagIds={m.tagIds} tagsMap={tagsMap} size={6.5} />
         </div>
       </div>
     );
   };
 
-  const renderDbLeaf = (db: DatabaseAsset, groupKey: string, isChild: boolean) => {
+  const renderDbLeaf = (
+    db: DatabaseAsset,
+    groupKey: string,
+    isChild: boolean,
+  ) => {
     const engine = DB_ENGINE_MAP[db.dbType];
     const isExactSelected =
       selection.type === "database" &&
@@ -189,12 +203,12 @@ export function AssetTreeSidebar({
         }
         className={cn(
           isChild && "tree-leaf",
-          "flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md cursor-pointer transition-colors border",
+          "flex items-center justify-between gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-colors",
           isExactSelected
-            ? "bg-[var(--bg-card)] border-[var(--accent)] text-[var(--text-primary)] font-medium shadow-xs"
+            ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
             : isMirrorSelected
-              ? "bg-[var(--accent-soft)]/50 border-dashed border-[var(--accent)]/60 text-[var(--text-primary)]"
-              : "border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
+              ? "bg-[var(--bg-hover)] text-[var(--text-primary)]"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
         )}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -202,228 +216,207 @@ export function AssetTreeSidebar({
             className="w-3.5 h-3.5 shrink-0"
             style={{ color: engine.color }}
           />
-          <span className="truncate text-xs">{db.name}</span>
+          <span className="truncate text-[12.5px]">{db.name}</span>
         </div>
         <div
           className="flex items-center shrink-0"
           onClick={(e) => e.stopPropagation()}
         >
-          <TagDots tagIds={db.tagIds} tagsMap={tagsMap} size={7} />
+          <TagDots tagIds={db.tagIds} tagsMap={tagsMap} size={6.5} />
         </div>
       </div>
     );
   };
 
   return (
-    <aside className="w-[272px] shrink-0 flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)] h-full overflow-hidden">
-      {/* Header + Unified `+` Menu (SSH / DB / TAG only; no Project here) */}
-      <div className="p-3 border-b border-[var(--border)] space-y-2.5 shrink-0">
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-semibold text-[var(--text-primary)] leading-tight">
-              资产目录
-            </div>
-            <div className="text-[11px] text-[var(--text-muted)] mt-0.5 font-mono">
-              {machines.length} SSH · {databases.length} DB · {tags.length} TAG
-            </div>
+    <aside className="w-[244px] shrink-0 flex flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border)] h-full overflow-hidden">
+      {/* Compact 2-Row Header */}
+      <div className="px-3 pt-3 pb-2.5 space-y-2 shrink-0">
+        {/* Row 1: Title + Group Switcher Dropdown + Unified `+` Menu */}
+        <div className="flex items-center justify-between gap-1.5">
+          <span className="text-[13px] font-semibold text-[var(--text-primary)] tracking-tight">
+            资产
+          </span>
+
+          <div className="flex items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="h-6 px-2 rounded-md inline-flex items-center gap-1 text-[11.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <span>{GROUP_LABELS[groupBy]}</span>
+                  <ChevronDown className="w-3 h-3 opacity-60" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[110px]">
+                <DropdownMenuItem onSelect={() => onGroupByChange("tag")}>
+                  按 TAG 分组
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onGroupByChange("project")}>
+                  按项目分组
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onGroupByChange("none")}>
+                  不分组（平铺）
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  title="新建 SSH / 数据库 / TAG"
+                  className="w-6 h-6 rounded-md inline-flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                <DropdownMenuItem onSelect={onCreateMachine}>
+                  <Server className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>新建 SSH 机器</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onCreateDatabase}>
+                  <Database className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>新建数据库连接</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onManageTags}>
+                  <TagIcon className="w-3.5 h-3.5 text-amber-500" />
+                  <span>新建 / 管理 TAG</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+
+        {/* Row 2: Search + Subtle Inline Kind Filter Icons */}
+        <div className="flex items-center gap-1">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              value={searchQuery}
+              onChange={(e) => onSearchChange(e.target.value)}
+              placeholder="搜索..."
+              className="h-7 w-full rounded-md bg-[var(--bg-card)] border border-[var(--border)] pl-7 pr-6 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--border-strong)]"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange("")}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="primary"
-                size="icon"
-                title="新建资产或标签"
-              >
-                <Plus className="w-4 h-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onSelect={onCreateMachine}>
-                <Server className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>新建 SSH 机器</span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onCreateDatabase}>
-                <Database className="w-3.5 h-3.5 text-emerald-500" />
-                <span>新建数据库连接</span>
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onManageTags}>
-                <TagIcon className="w-3.5 h-3.5 text-amber-500" />
-                <span>新建 / 管理 TAG</span>
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-
-        {/* Grouping Mode Switcher */}
-        <div className="grid grid-cols-3 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-          {(
-            [
-              { id: "tag", label: "按 TAG" },
-              { id: "project", label: "按项目" },
-              { id: "none", label: "不分组" },
-            ] as Array<{ id: AssetGroupBy; label: string }>
-          ).map((opt) => (
+          <Tooltip content={kindFilter === "ssh" ? "显示全部" : "仅看 SSH"}>
             <button
-              key={opt.id}
               type="button"
-              onClick={() => onGroupByChange(opt.id)}
+              onClick={() =>
+                onKindFilterChange(kindFilter === "ssh" ? "all" : "ssh")
+              }
               className={cn(
-                "py-1 rounded-md text-[11.5px] transition-colors cursor-pointer",
-                groupBy === opt.id
-                  ? "bg-[var(--accent)] text-white font-medium shadow-xs"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+                "w-7 h-7 rounded-md inline-flex items-center justify-center border transition-colors cursor-pointer shrink-0",
+                kindFilter === "ssh"
+                  ? "bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]"
+                  : "bg-transparent border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               )}
             >
-              {opt.label}
+              <Server className="w-3.5 h-3.5" />
             </button>
-          ))}
-        </div>
+          </Tooltip>
 
-        {/* Asset Kind Filter + Search */}
-        <div className="flex items-center gap-1">
-          {(
-            [
-              { id: "all", label: "全部" },
-              { id: "ssh", label: "SSH" },
-              { id: "db", label: "数据库" },
-            ] as Array<{ id: AssetKindFilter; label: string }>
-          ).map((f) => (
+          <Tooltip content={kindFilter === "db" ? "显示全部" : "仅看数据库"}>
             <button
-              key={f.id}
               type="button"
-              onClick={() => onKindFilterChange(f.id)}
+              onClick={() =>
+                onKindFilterChange(kindFilter === "db" ? "all" : "db")
+              }
               className={cn(
-                "flex-1 py-0.5 rounded text-[11px] border transition-colors cursor-pointer",
-                kindFilter === f.id
-                  ? "bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)] font-medium"
-                  : "bg-transparent border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text-primary)]",
+                "w-7 h-7 rounded-md inline-flex items-center justify-center border transition-colors cursor-pointer shrink-0",
+                kindFilter === "db"
+                  ? "bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]"
+                  : "bg-transparent border-transparent text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
               )}
             >
-              {f.label}
+              <Database className="w-3.5 h-3.5" />
             </button>
-          ))}
-        </div>
-
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="过滤目录、机器、数据库..."
-            className="h-7 w-full rounded-md bg-[var(--bg-app)] border border-[var(--border)] pl-8 pr-7 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none focus:border-[var(--accent)]"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => onSearchChange("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
+          </Tooltip>
         </div>
       </div>
 
-      {/* Live Tunnel Global Strip */}
+      {/* Live Tunnel Strip (only when active) */}
       {runningCount > 0 && (
-        <div className="mx-2.5 mt-2.5 px-2.5 py-1.5 rounded-lg bg-[var(--success-soft)] border border-[var(--success)]/30 flex items-center justify-between gap-2 shrink-0">
-          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--success)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--success)] animate-pulse-soft" />
-            {runningCount} 台隧道运行中
+        <div className="mx-3 mb-2 px-2.5 py-1 rounded-md bg-[var(--success-soft)] flex items-center justify-between gap-2 shrink-0">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--success)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
+            {runningCount} 运行中
           </span>
           <button
             type="button"
             onClick={onStopAll}
-            className="text-[11px] font-medium text-[var(--danger)] hover:underline cursor-pointer"
+            className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--danger)] cursor-pointer"
           >
-            全部停止
+            全停
           </button>
         </div>
       )}
 
-      {/* Tree Explorer Body */}
-      <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
-        {/* Root "All Assets" directory */}
+      {/* Clean Tree Body */}
+      <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+        {/* Root All */}
         <div
           onClick={() => onSelect({ type: "group", groupKey: "all" })}
           className={cn(
-            "flex items-center justify-between px-2.5 py-2 rounded-lg cursor-pointer transition-colors border",
+            "flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer transition-colors",
             selection.type === "group" && selection.groupKey === "all"
-              ? "bg-[var(--bg-card)] border-[var(--accent)] text-[var(--text-primary)] font-semibold shadow-xs"
-              : "border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
+              ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
+              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
           )}
         >
           <div className="flex items-center gap-2 min-w-0">
-            <Layers className="w-4 h-4 text-[var(--text-secondary)] shrink-0" />
-            <span className="text-xs font-semibold truncate">全部运维资产</span>
+            <Layers className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            <span className="text-[12.5px] truncate">全部资产</span>
           </div>
-          <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-app)] border border-[var(--border)] text-[var(--text-muted)]">
+          <span className="text-[11px] font-mono text-[var(--text-muted)]">
             {totalAssets}
           </span>
         </div>
 
-        {/* Section divider header */}
-        {groupBy !== "none" ? (
-          <div className="flex items-center justify-between px-1.5 pt-0.5 text-[11px] text-[var(--text-muted)]">
-            <span className="font-medium">
-              {groupBy === "tag" ? "TAG 环境目录" : "项目目录"} ({groups.length})
-            </span>
-            {groups.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onExpandAll(!anyExpanded)}
-                className="hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {anyExpanded ? "全部收起" : "全部展开"}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="px-1.5 pt-0.5 text-[11px] text-[var(--text-muted)] font-medium">
-            平铺资产 ({(groups[0]?.machines.length ?? 0) + (groups[0]?.databases.length ?? 0)})
-          </div>
-        )}
+        <div className="h-px bg-[var(--border)] my-1.5 mx-1" />
 
-        {/* Tree Content */}
         {groupBy === "none" ? (
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {(groups[0]?.machines ?? []).map((m) =>
               renderMachineLeaf(m, "all", false),
             )}
             {(groups[0]?.databases ?? []).map((db) =>
               renderDbLeaf(db, "all", false),
             )}
-            {(groups[0]?.machines.length ?? 0) +
-              (groups[0]?.databases.length ?? 0) ===
-              0 && (
-              <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-                暂无匹配的资产
-              </div>
-            )}
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {groups.map((g) => {
-              const isOpen = expandedGroups[g.key] !== false;
+              const count = g.machines.length + g.databases.length;
+              const isOpen = count > 0 && expandedGroups[g.key] !== false;
               const isSelected =
                 selection.type === "group" && selection.groupKey === g.key;
-              const count = g.machines.length + g.databases.length;
               const activeInGroup = g.machines.filter((m) =>
                 isMachineActive(m.id),
               ).length;
 
               return (
                 <div key={g.key}>
-                  {/* Directory Row */}
                   <div
                     onClick={() => onSelect({ type: "group", groupKey: g.key })}
                     className={cn(
-                      "flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg cursor-pointer transition-colors border",
+                      "flex items-center justify-between gap-1 px-1.5 py-1.5 rounded-md cursor-pointer transition-colors",
                       isSelected
-                        ? "bg-[var(--bg-card)] border-[var(--accent)] shadow-xs"
-                        : "border-transparent hover:bg-[var(--bg-hover)]",
+                        ? "bg-[var(--bg-selected)] text-[var(--text-primary)]"
+                        : "text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
                     )}
                   >
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -433,68 +426,57 @@ export function AssetTreeSidebar({
                           e.stopPropagation();
                           onToggleExpand(g.key);
                         }}
-                        className="w-5 h-5 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)] shrink-0 cursor-pointer"
+                        className={cn(
+                          "w-4 h-4 rounded flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer",
+                          count === 0 && "opacity-30 pointer-events-none",
+                        )}
                       >
                         <ChevronRight
                           className={cn(
-                            "w-3.5 h-3.5 transition-transform duration-150",
+                            "w-3 h-3 transition-transform duration-150",
                             isOpen && "rotate-90",
                           )}
                         />
                       </button>
                       {isOpen ? (
                         <FolderOpen
-                          className="w-4 h-4 shrink-0"
+                          className="w-3.5 h-3.5 shrink-0"
                           style={{
                             color: g.color || "var(--text-muted)",
-                            fill: g.color ? `${g.color}2e` : "transparent",
+                            fill: g.color ? `${g.color}28` : "transparent",
                           }}
                         />
                       ) : (
                         <Folder
-                          className="w-4 h-4 shrink-0"
+                          className="w-3.5 h-3.5 shrink-0"
                           style={{
                             color: g.color || "var(--text-muted)",
-                            fill: g.color ? `${g.color}2e` : "transparent",
+                            fill: g.color ? `${g.color}28` : "transparent",
                           }}
                         />
                       )}
-                      <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
+                      <span className="truncate text-[12.5px] font-medium">
                         {g.title}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 pr-0.5">
                       {activeInGroup > 0 && (
-                        <span
-                          className="px-1.5 rounded-full text-[10px] font-mono font-semibold text-[var(--success)] bg-[var(--success-soft)] border border-[var(--success)]/35"
-                          title={`${activeInGroup} 台隧道运行中`}
-                        >
-                          {activeInGroup}
-                        </span>
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
                       )}
-                      <span className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-[var(--bg-app)] text-[var(--text-muted)]">
+                      <span className="text-[11px] font-mono text-[var(--text-muted)]">
                         {count}
                       </span>
                     </div>
                   </div>
 
-                  {/* Tree Children */}
                   {isOpen && (
-                    <div className="tree-children mt-1 mb-1.5 space-y-1">
-                      {count === 0 ? (
-                        <div className="tree-leaf px-2.5 py-1.5 text-[11.5px] text-[var(--text-muted)] italic">
-                          空目录
-                        </div>
-                      ) : (
-                        <>
-                          {g.machines.map((m) =>
-                            renderMachineLeaf(m, g.key, true),
-                          )}
-                          {g.databases.map((db) =>
-                            renderDbLeaf(db, g.key, true),
-                          )}
-                        </>
+                    <div className="tree-children mt-0.5 mb-1.5 space-y-0.5">
+                      {g.machines.map((m) =>
+                        renderMachineLeaf(m, g.key, true),
+                      )}
+                      {g.databases.map((db) =>
+                        renderDbLeaf(db, g.key, true),
                       )}
                     </div>
                   )}
