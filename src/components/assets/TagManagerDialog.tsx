@@ -95,16 +95,15 @@ export function TagManagerDialog({
     <ModalDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="TAG（环境 / 目录标签）管理"
-      description="颜色允许重复；在目录树和列表中鼠标悬停彩色小点即可显示标签全称。删除 TAG 不会删除其下资产。"
-      maxWidth="max-w-xl"
+      title="TAG 标签管理"
+      maxWidth="max-w-lg"
       footer={
         <>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             取消
           </Button>
           <Button variant="primary" loading={saving} onClick={handlePersist}>
-            保存 TAG 变更
+            保存
           </Button>
         </>
       }

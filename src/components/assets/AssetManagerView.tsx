@@ -9,11 +9,15 @@ import {
   type AssetSelection,
 } from "@/components/assets/AssetTreeSidebar";
 import { AssetDirectoryView } from "@/components/assets/AssetDirectoryView";
-import { SshMachineDetail } from "@/components/assets/SshMachineDetail";
+import {
+  SshMachineDetail,
+  type SshDetailTab,
+} from "@/components/assets/SshMachineDetail";
 import { DatabaseDetail } from "@/components/assets/DatabaseDetail";
 import { TagManagerDialog } from "@/components/assets/TagManagerDialog";
 import { SshMachineDialog } from "@/components/assets/SshMachineDialog";
 import { DatabaseDialog } from "@/components/assets/DatabaseDialog";
+import { testDbConnection } from "@/lib/tauri";
 import { createDemoWorkspace, createId } from "@/lib/utils";
 import type {
   AppConfig,
@@ -71,12 +75,17 @@ export function AssetManagerView({
     type: "group",
     groupKey: "all",
   });
+  const [requestedSshTab, setRequestedSshTab] =
+    useState<SshDetailTab>("tunnels");
 
   const [tagDialogOpen, setTagDialogOpen] = useState(false);
   const [machineDialogOpen, setMachineDialogOpen] = useState(false);
   const [editingMachine, setEditingMachine] = useState<SshMachine | null>(null);
   const [dbDialogOpen, setDbDialogOpen] = useState(false);
   const [editingDb, setEditingDb] = useState<DatabaseAsset | null>(null);
+  const [explicitCreateTagId, setExplicitCreateTagId] = useState<string | null>(
+    null,
+  );
 
   const [busyMachineIds, setBusyMachineIds] = useState<Record<string, boolean>>(
     {},
@@ -101,6 +110,7 @@ export function AssetManagerView({
   useEffect(() => {
     if (externalSelection) {
       setSelection(externalSelection);
+      setRequestedSshTab("tunnels");
       onClearExternalSelection?.();
     }
   }, [externalSelection, onClearExternalSelection]);
@@ -182,7 +192,7 @@ export function AssetManagerView({
         list.push({
           key: "untagged",
           title: "未打标签",
-          subtitle: "尚未分配 TAG 的资产",
+          subtitle: "",
           color: null,
           kind: "untagged",
           machines: untaggedM,
@@ -220,7 +230,7 @@ export function AssetManagerView({
         list.push({
           key: "unassigned",
           title: "未归属项目",
-          subtitle: "尚未被任何项目引用的资产",
+          subtitle: "",
           color: null,
           kind: "unassigned",
           machines: unassignedM,
@@ -233,8 +243,8 @@ export function AssetManagerView({
     return [
       {
         key: "all",
-        title: "全部运维资产",
-        subtitle: "平铺查看全部 SSH 机器与数据库连接",
+        title: "全部资产",
+        subtitle: "",
         color: null,
         kind: "all",
         machines: filteredMachines,
@@ -255,6 +265,9 @@ export function AssetManagerView({
   ]);
 
   const defaultTagIdsForCreate = useMemo(() => {
+    if (explicitCreateTagId && tagsMap.has(explicitCreateTagId)) {
+      return [explicitCreateTagId];
+    }
     if (
       groupBy === "tag" &&
       selection.type === "group" &&
@@ -263,7 +276,7 @@ export function AssetManagerView({
       return [selection.groupKey];
     }
     return [];
-  }, [groupBy, selection, tagsMap]);
+  }, [explicitCreateTagId, groupBy, selection, tagsMap]);
 
   const runMachineAction = async (
     machineId: string,
@@ -293,40 +306,32 @@ export function AssetManagerView({
 
   const handleSaveTags = async (nextTags: Tag[]) => {
     await onSaveConfig({ ...config, tags: nextTags });
-    onNotify("TAG 配置已保存");
+    onNotify("TAG 已保存");
   };
 
-  const handleSaveMachine = async (machine: SshMachine) => {
+  const handleSaveMachine = async (machine: SshMachine, quiet = false) => {
     const exists = config.machines.some((m) => m.id === machine.id);
     const nextMachines = exists
       ? config.machines.map((m) => (m.id === machine.id ? machine : m))
       : [...config.machines, machine];
     await onSaveConfig({ ...config, machines: nextMachines });
-    setSelection({
-      type: "machine",
-      machineId: machine.id,
-      fromGroupKey: machine.tagIds[0] ?? "all",
-    });
+    if (!exists) {
+      setSelection({
+        type: "machine",
+        machineId: machine.id,
+        fromGroupKey: machine.tagIds[0] ?? "all",
+      });
+      setRequestedSshTab("tunnels");
+    }
 
     const st = runtimeStates[machine.id]?.status;
     if (exists && (st === "running" || st === "starting")) {
       setDirtyMachineIds((prev) => ({ ...prev, [machine.id]: true }));
-      setConfirmState({
-        open: true,
-        title: `「${machine.name}」配置已更新`,
-        description:
-          "该机器的 SSH 隧道正在运行中，是否立即重启隧道以应用新配置？",
-        confirmText: "立即重启",
-        danger: false,
-        onConfirm: () =>
-          runMachineAction(machine.id, () => onRestartMachine(machine.id)),
-      });
-    } else {
-      onNotify(
-        exists
-          ? `已更新 SSH 机器「${machine.name}」`
-          : `已创建 SSH 机器「${machine.name}」`,
-      );
+      if (!quiet) {
+        onNotify("配置已保存，点击上方「重启生效」即可应用", "info");
+      }
+    } else if (!quiet) {
+      onNotify(exists ? `已保存「${machine.name}」` : `已创建「${machine.name}」`);
     }
   };
 
@@ -346,18 +351,16 @@ export function AssetManagerView({
       machineId: cloned.id,
       fromGroupKey: cloned.tagIds[0] ?? "all",
     });
-    setEditingMachine(cloned);
-    setMachineDialogOpen(true);
+    setRequestedSshTab("settings");
     onNotify(`已克隆「${machine.name}」`);
   };
 
   const handleDeleteMachine = (machine: SshMachine) => {
     setConfirmState({
       open: true,
-      title: `删除 SSH 机器「${machine.name}」？`,
-      description:
-        "删除后将停止该机器运行中的隧道，并自动移除各项目对它的引用，不可恢复。",
-      confirmText: "确认删除",
+      title: `删除「${machine.name}」？`,
+      description: "删除后将停止该机器的活跃隧道，并移除各项目对它的引用。",
+      confirmText: "删除",
       danger: true,
       onConfirm: async () => {
         await onStopMachine(machine.id);
@@ -366,33 +369,9 @@ export function AssetManagerView({
           machines: config.machines.filter((m) => m.id !== machine.id),
         });
         setSelection({ type: "group", groupKey: "all" });
-        onNotify(`已删除 SSH 机器「${machine.name}」`);
+        onNotify(`已删除「${machine.name}」`);
       },
     });
-  };
-
-  const handleToggleRule = async (
-    machine: SshMachine,
-    ruleId: string,
-    enabled: boolean,
-  ) => {
-    const nextMachines = config.machines.map((m) =>
-      m.id === machine.id
-        ? {
-            ...m,
-            tunnels: m.tunnels.map((r) =>
-              r.id === ruleId ? { ...r, enabled } : r,
-            ),
-            updatedAt: new Date().toISOString(),
-          }
-        : m,
-    );
-    await onSaveConfig({ ...config, machines: nextMachines });
-    const st = runtimeStates[machine.id]?.status;
-    if (st === "running" || st === "starting") {
-      setDirtyMachineIds((prev) => ({ ...prev, [machine.id]: true }));
-      onNotify("规则已保存，点击上方「重启生效」即可应用", "info");
-    }
   };
 
   const handleSaveDb = async (db: DatabaseAsset) => {
@@ -406,9 +385,7 @@ export function AssetManagerView({
       databaseId: db.id,
       fromGroupKey: db.tagIds[0] ?? "all",
     });
-    onNotify(
-      exists ? `已更新数据库「${db.name}」` : `已创建数据库「${db.name}」`,
-    );
+    onNotify(exists ? `已保存「${db.name}」` : `已创建「${db.name}」`);
   };
 
   const handleCloneDb = async (db: DatabaseAsset) => {
@@ -428,15 +405,15 @@ export function AssetManagerView({
     });
     setEditingDb(cloned);
     setDbDialogOpen(true);
-    onNotify(`已克隆数据库连接「${db.name}」`);
+    onNotify(`已克隆「${db.name}」`);
   };
 
   const handleDeleteDb = (db: DatabaseAsset) => {
     setConfirmState({
       open: true,
-      title: `删除数据库连接「${db.name}」？`,
-      description: "删除后将自动移除各项目对该数据库的引用，不可恢复。",
-      confirmText: "确认删除",
+      title: `删除「${db.name}」？`,
+      description: "删除后将自动移除各项目对该数据库的引用。",
+      confirmText: "删除",
       danger: true,
       onConfirm: async () => {
         await onSaveConfig({
@@ -444,16 +421,29 @@ export function AssetManagerView({
           databases: config.databases.filter((d) => d.id !== db.id),
         });
         setSelection({ type: "group", groupKey: "all" });
-        onNotify(`已删除数据库「${db.name}」`);
+        onNotify(`已删除「${db.name}」`);
       },
     });
+  };
+
+  const handleQuickTestDb = async (db: DatabaseAsset) => {
+    try {
+      onNotify(`正在测试 ${db.name}...`, "info");
+      const res = await testDbConnection(db);
+      onNotify(
+        `${db.name}: ${res.message} (${res.latencyMs}ms)`,
+        res.success ? "success" : "error",
+      );
+    } catch (e) {
+      onNotify(`${db.name}: ${String(e)}`, "error");
+    }
   };
 
   const handleLoadDemo = async () => {
     const demo = createDemoWorkspace();
     await onSaveConfig(demo);
     setSelection({ type: "group", groupKey: demo.tags[0]?.id ?? "all" });
-    onNotify("已载入完整示例资产（含多 TAG SSH 机器、MySQL/Redis/PG 数据库与项目）");
+    onNotify("已载入示例资产");
   };
 
   const isEmptyWorkspace =
@@ -468,14 +458,12 @@ export function AssetManagerView({
     }
     return {
       key: "all",
-      title: "全部运维资产",
-      subtitle: "点击左侧具体资产或下方列表行，进入隧道配置、主机状态监控或数据库测连",
+      title: "全部资产",
+      subtitle: "",
       color: null,
       kind: "all",
-      machines:
-        kindFilter === "db" ? [] : config.machines,
-      databases:
-        kindFilter === "ssh" ? [] : config.databases,
+      machines: kindFilter === "db" ? [] : config.machines,
+      databases: kindFilter === "ssh" ? [] : config.databases,
     };
   }, [selection, groups, config.machines, config.databases, kindFilter]);
 
@@ -529,38 +517,60 @@ export function AssetManagerView({
             [key]: !(prev[key] !== false),
           }))
         }
-        onExpandAll={(expand) => {
-          const next: Record<string, boolean> = {};
-          for (const g of groups) next[g.key] = expand;
-          setExpandedGroups(next);
+        onSelect={(sel) => {
+          setSelection(sel);
+          setRequestedSshTab("tunnels");
         }}
-        onSelect={setSelection}
-        onCreateMachine={() => {
+        onCreateMachine={(tagId) => {
+          setExplicitCreateTagId(tagId ?? null);
           setEditingMachine(null);
           setMachineDialogOpen(true);
         }}
-        onCreateDatabase={() => {
+        onCreateDatabase={(tagId) => {
+          setExplicitCreateTagId(tagId ?? null);
           setEditingDb(null);
           setDbDialogOpen(true);
         }}
         onManageTags={() => setTagDialogOpen(true)}
+        onToggleMachine={handleToggleMachine}
+        onRestartMachine={(m) =>
+          runMachineAction(m.id, () => onRestartMachine(m.id))
+        }
+        onOpenMachineTab={(machineId, tab, groupKey) => {
+          setSelection({ type: "machine", machineId, fromGroupKey: groupKey });
+          setRequestedSshTab(tab);
+        }}
+        onCloneMachine={handleCloneMachine}
+        onDeleteMachine={handleDeleteMachine}
+        onStopDirectoryMachines={(ids) => onStopMachinesBatch(ids)}
+        onQuickTestDb={handleQuickTestDb}
+        onEditDb={(db) => {
+          setEditingDb(db);
+          setDbDialogOpen(true);
+        }}
+        onCloneDb={handleCloneDb}
+        onDeleteDb={handleDeleteDb}
+        onCopyText={async (text, label) => {
+          await navigator.clipboard.writeText(text);
+          onNotify(`已复制${label}`);
+        }}
         onStopAll={onStopAll}
       />
 
-      {/* Right Contextual Pane */}
+      {/* Right Contextual Workspace */}
       <main className="flex-1 flex flex-col min-w-0 h-full overflow-hidden bg-[var(--bg-app)]">
         {isEmptyWorkspace ? (
           <div className="flex-1 flex items-center justify-center p-8">
-            <div className="max-w-md text-center space-y-4">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center">
-                <Server className="w-7 h-7" />
+            <div className="max-w-sm text-center space-y-4">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--bg-card)] border border-[var(--border)] text-[var(--text-secondary)] flex items-center justify-center">
+                <Server className="w-5 h-5" />
               </div>
-              <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[var(--text-primary)] m-0">
-                  统一管理你的 SSH 机器与数据库资产
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)] m-0">
+                  开始管理你的运维资产
                 </h2>
-                <p className="text-xs text-[var(--text-muted)] leading-relaxed m-0">
-                  使用 TAG 目录维护多环境机器与 11 种常见数据库连接；支持 SSH 端口转发、免 Agent 实时主机监控，并在「项目管理」中一键搭建项目本地环境。
+                <p className="text-xs text-[var(--text-muted)] m-0">
+                  统一维护 SSH 机器、端口转发、主机监控与数据库连接
                 </p>
               </div>
               <div className="flex items-center justify-center gap-2 flex-wrap">
@@ -568,12 +578,13 @@ export function AssetManagerView({
                   variant="primary"
                   size="md"
                   onClick={() => {
+                    setExplicitCreateTagId(null);
                     setEditingMachine(null);
                     setMachineDialogOpen(true);
                   }}
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  新建 SSH 机器
+                  新建 SSH
                 </Button>
                 <Button
                   variant="secondary"
@@ -581,11 +592,11 @@ export function AssetManagerView({
                   onClick={onOpenConfigTransfer}
                 >
                   <FolderUp className="w-3.5 h-3.5" />
-                  导入配置
+                  导入
                 </Button>
                 <Button variant="secondary" size="md" onClick={handleLoadDemo}>
                   <Bolt className="w-3.5 h-3.5 text-amber-500" />
-                  载入示例数据
+                  示例数据
                 </Button>
               </div>
             </div>
@@ -593,7 +604,9 @@ export function AssetManagerView({
         ) : selectedMachine ? (
           <SshMachineDetail
             machine={selectedMachine}
+            initialTab={requestedSshTab}
             parentGroup={parentGroupMeta}
+            tags={config.tags}
             tagsMap={tagsMap}
             relatedProjects={config.projects.filter((p) =>
               p.machineBindings.some((b) => b.machineId === selectedMachine.id),
@@ -624,15 +637,9 @@ export function AssetManagerView({
                 onRestartMachine(selectedMachine.id),
               )
             }
-            onEdit={() => {
-              setEditingMachine(selectedMachine);
-              setMachineDialogOpen(true);
-            }}
+            onUpdateMachine={(next, quiet) => handleSaveMachine(next, quiet)}
             onClone={() => handleCloneMachine(selectedMachine)}
             onDelete={() => handleDeleteMachine(selectedMachine)}
-            onToggleRule={(ruleId, enabled) =>
-              handleToggleRule(selectedMachine, ruleId, enabled)
-            }
             onClearLogs={() => onClearLogs(selectedMachine.id)}
             onNotify={onNotify}
           />
@@ -651,13 +658,14 @@ export function AssetManagerView({
             onBreadcrumbGroup={(key) =>
               setSelection({ type: "group", groupKey: key })
             }
-            onJumpToMachine={(machineId) =>
+            onJumpToMachine={(machineId) => {
               setSelection({
                 type: "machine",
                 machineId,
                 fromGroupKey: null,
-              })
-            }
+              });
+              setRequestedSshTab("tunnels");
+            }}
             onJumpToProject={onJumpToProject}
             onEdit={() => {
               setEditingDb(selectedDb);
@@ -673,13 +681,14 @@ export function AssetManagerView({
             tagsMap={tagsMap}
             runtimeStates={runtimeStates}
             busyMachineIds={busyMachineIds}
-            onSelectMachine={(machineId) =>
+            onSelectMachine={(machineId) => {
               setSelection({
                 type: "machine",
                 machineId,
                 fromGroupKey: activeDirectoryGroup.key,
-              })
-            }
+              });
+              setRequestedSshTab("tunnels");
+            }}
             onSelectDatabase={(databaseId) =>
               setSelection({
                 type: "database",
@@ -690,10 +699,12 @@ export function AssetManagerView({
             onToggleMachine={handleToggleMachine}
             onStopDirectoryMachines={(ids) => onStopMachinesBatch(ids)}
             onCreateMachine={() => {
+              setExplicitCreateTagId(null);
               setEditingMachine(null);
               setMachineDialogOpen(true);
             }}
             onCreateDatabase={() => {
+              setExplicitCreateTagId(null);
               setEditingDb(null);
               setDbDialogOpen(true);
             }}
@@ -703,7 +714,6 @@ export function AssetManagerView({
         )}
       </main>
 
-      {/* Dialogs */}
       <TagManagerDialog
         open={tagDialogOpen}
         onOpenChange={setTagDialogOpen}
@@ -718,7 +728,7 @@ export function AssetManagerView({
         editingMachine={editingMachine}
         defaultTagIds={defaultTagIdsForCreate}
         tags={config.tags}
-        onSave={handleSaveMachine}
+        onSave={(m) => handleSaveMachine(m)}
         onNotify={onNotify}
       />
 

@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import * as DropdownPrimitive from "@radix-ui/react-dropdown-menu";
+import * as ContextMenuPrimitive from "@radix-ui/react-context-menu";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
@@ -475,6 +476,82 @@ export function DropdownMenuItem({
 export function DropdownMenuSeparator() {
   return (
     <DropdownPrimitive.Separator className="h-px my-1 bg-[var(--border)]" />
+  );
+}
+
+/* ==================== Context Menu (Right-click, unified with Dropdown) ==================== */
+export const ContextMenu = ContextMenuPrimitive.Root;
+export const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
+
+export function ContextMenuContent({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Content
+        className={cn(
+          "z-[95] min-w-[172px] rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] p-1 shadow-xl outline-none",
+          className,
+        )}
+      >
+        {children}
+      </ContextMenuPrimitive.Content>
+    </ContextMenuPrimitive.Portal>
+  );
+}
+
+export function ContextMenuItem({
+  children,
+  onSelect,
+  danger,
+  disabled,
+  className,
+}: {
+  children: React.ReactNode;
+  onSelect?: () => void;
+  danger?: boolean;
+  disabled?: boolean;
+  className?: string;
+}) {
+  return (
+    <ContextMenuPrimitive.Item
+      disabled={disabled}
+      onSelect={onSelect}
+      className={cn(
+        "flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs outline-none cursor-pointer select-none transition-colors data-[disabled]:opacity-45 data-[disabled]:pointer-events-none",
+        danger
+          ? "text-[var(--danger)] data-[highlighted]:bg-[var(--danger-soft)]"
+          : "text-[var(--text-primary)] data-[highlighted]:bg-[var(--bg-hover)]",
+        className,
+      )}
+    >
+      {children}
+    </ContextMenuPrimitive.Item>
+  );
+}
+
+export function ContextMenuSeparator() {
+  return (
+    <ContextMenuPrimitive.Separator className="h-px my-1 bg-[var(--border)]" />
+  );
+}
+
+export function FieldLabel({
+  children,
+  required,
+}: {
+  children: React.ReactNode;
+  required?: boolean;
+}) {
+  return (
+    <label className="block text-[11.5px] font-medium text-[var(--text-secondary)] mb-1.5">
+      {children}
+      {required && <span className="text-[var(--danger)] ml-0.5">*</span>}
+    </label>
   );
 }
 

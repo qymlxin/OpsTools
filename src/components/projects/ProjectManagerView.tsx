@@ -23,6 +23,11 @@ import {
   Button,
   Checkbox,
   ConfirmDialog,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -348,70 +353,118 @@ export function ProjectManagerView({
               }).length;
 
               return (
-                <div
-                  key={p.id}
-                  onClick={() => {
-                    setSelectedProjectId(p.id);
-                    setTagFilter("all");
-                  }}
-                  className={cn(
-                    "group flex items-center justify-between gap-2 px-2.5 py-2 rounded-md cursor-pointer transition-colors",
-                    isSel
-                      ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
-                  )}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                    <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ backgroundColor: p.color }}
-                    />
-                    <span className="text-[12.5px] truncate">{p.name}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {activeCount > 0 && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
-                    )}
-                    <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                      {p.machineBindings.length}
-                    </span>
+                <ContextMenu key={p.id}>
+                  <ContextMenuTrigger asChild>
                     <div
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={() => {
+                        setSelectedProjectId(p.id);
+                        setTagFilter("all");
+                      }}
+                      className={cn(
+                        "group flex items-center justify-between gap-2 px-2.5 py-2 rounded-md cursor-pointer transition-colors",
+                        isSel
+                          ? "bg-[var(--bg-selected)] text-[var(--text-primary)] font-medium"
+                          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]",
+                      )}
                     >
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button
-                            type="button"
-                            className="p-0.5 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] cursor-pointer"
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem
-                            onSelect={() => {
-                              setEditingProject(p);
-                              setProjectDialogOpen(true);
-                            }}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            编辑
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            danger
-                            onSelect={() => setDeleteTarget(p)}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            删除
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span className="text-[12.5px] truncate">{p.name}</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {activeCount > 0 && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)] animate-pulse-soft" />
+                        )}
+                        <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                          {p.machineBindings.length}
+                        </span>
+                        <div
+                          className="opacity-0 group-hover:opacity-100 transition-opacity"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="p-0.5 rounded hover:bg-[var(--bg-card)] text-[var(--text-muted)] cursor-pointer"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onSelect={() => {
+                                  setEditingProject(p);
+                                  setProjectDialogOpen(true);
+                                }}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                编辑
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                danger
+                                onSelect={() => setDeleteTarget(p)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                删除
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  </ContextMenuTrigger>
+                  <ContextMenuContent>
+                    <ContextMenuItem
+                      disabled={p.machineBindings.length === 0}
+                      onSelect={() => onStartProject(p.id, null)}
+                    >
+                      <Zap className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>一键开启隧道</span>
+                    </ContextMenuItem>
+                    {activeCount > 0 && (
+                      <ContextMenuItem
+                        danger
+                        onSelect={() => onStopProject(p.id)}
+                      >
+                        <Square className="w-3.5 h-3.5" />
+                        <span>停止全部隧道</span>
+                      </ContextMenuItem>
+                    )}
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      onSelect={() => {
+                        setSelectedProjectId(p.id);
+                        setBindDialogOpen(true);
+                      }}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>关联资产</span>
+                    </ContextMenuItem>
+                    <ContextMenuItem
+                      onSelect={() => {
+                        setEditingProject(p);
+                        setProjectDialogOpen(true);
+                      }}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>编辑项目</span>
+                    </ContextMenuItem>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      danger
+                      onSelect={() => setDeleteTarget(p)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>删除项目</span>
+                    </ContextMenuItem>
+                  </ContextMenuContent>
+                </ContextMenu>
               );
             })
           )}

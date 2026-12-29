@@ -6,28 +6,24 @@ import {
   EyeOff,
   FolderOpen,
   PlugZap,
-  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import {
   Button,
   Checkbox,
+  FieldLabel,
   Input,
+  ModalDialog,
   Select,
-  SlideSheet,
   Switch,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@/components/ui/primitives";
-import {
-  buildDatabaseUri,
-  DB_ENGINE_LIST,
-  DB_ENGINE_MAP,
-} from "@/lib/db-presets";
+import { DB_ENGINE_LIST, DB_ENGINE_MAP } from "@/lib/db-presets";
 import { pickLocalFile, testDbConnection } from "@/lib/tauri";
-import { createId } from "@/lib/utils";
+import { cn, createId } from "@/lib/utils";
 import type {
   DatabaseAsset,
   DatabaseType,
@@ -171,31 +167,25 @@ export function DatabaseDialog({
 
   const handleSubmit = () => {
     if (!draft.name.trim()) {
-      setError("请填写数据库连接名称");
+      setError("请输入连接名称");
       return;
     }
     if (engine.isFileBased) {
       if (!draft.filePath.trim()) {
-        setError("请选择或填写 SQLite 数据库文件路径");
+        setError("请填写 SQLite 文件路径");
         return;
       }
-    } else {
-      if (!draft.host.trim()) {
-        setError("请填写数据库主机地址");
-        return;
-      }
-      if (!draft.port || draft.port < 1 || draft.port > 65535) {
-        setError("端口号必须在 1~65535 之间");
-        return;
-      }
+    } else if (!draft.host.trim() || !draft.port) {
+      setError("请填写主机地址与有效端口");
+      return;
     }
     if (draft.sshTunnel.enabled) {
       if (draft.sshTunnel.mode === "machine" && !draft.sshTunnel.machineId) {
-        setError("请选择要复用的 SSH 跳板机资产");
+        setError("请选择要复用的 SSH 机器");
         return;
       }
       if (draft.sshTunnel.mode === "custom" && !draft.sshTunnel.host.trim()) {
-        setError("请填写自定义 SSH 隧道主机地址");
+        setError("请填写 SSH 隧道主机地址");
         return;
       }
     }
@@ -210,23 +200,23 @@ export function DatabaseDialog({
   };
 
   return (
-    <SlideSheet
+    <ModalDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={editingDb ? `编辑数据库连接 · ${editingDb.name}` : "新建数据库连接资产"}
-      description="支持 Navicat 常见 11 种主流数据库，支持常规 / SSH 隧道（可复用已有 SSH 资产）/ SSL / 高级参数"
+      title={editingDb ? `编辑 ${editingDb.name}` : "新建数据库连接"}
+      maxWidth="max-w-xl"
       footer={
         <div className="w-full flex items-center justify-between gap-2">
           <Button variant="secondary" loading={testing} onClick={handleTest}>
             <PlugZap className="w-3.5 h-3.5" />
-            测试连接
+            测连
           </Button>
           <div className="flex items-center gap-2">
             <Button variant="secondary" onClick={() => onOpenChange(false)}>
               取消
             </Button>
             <Button variant="primary" onClick={handleSubmit}>
-              {editingDb ? "保存修改" : "创建数据库连接"}
+              {editingDb ? "保存" : "创建"}
             </Button>
           </div>
         </div>
@@ -234,118 +224,83 @@ export function DatabaseDialog({
     >
       <div className="space-y-4">
         {error && (
-          <div className="px-3 py-2 rounded-lg bg-[var(--danger-soft)] border border-[var(--danger)]/40 text-xs text-[var(--danger)]">
+          <div className="px-3 py-2 rounded-lg bg-[var(--danger-soft)] text-xs text-[var(--danger)]">
             {error}
           </div>
         )}
 
         {testResult && (
           <div
-            className={`px-3.5 py-2.5 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+            className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 ${
               testResult.success
-                ? "bg-[var(--success-soft)] border-[var(--success)]/40 text-[var(--success)]"
-                : "bg-[var(--danger-soft)] border-[var(--danger)]/40 text-[var(--danger)]"
+                ? "bg-[var(--success-soft)] text-[var(--success)]"
+                : "bg-[var(--danger-soft)] text-[var(--danger)]"
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
+            <span className="flex items-center gap-1.5 truncate font-medium">
               {testResult.success ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
-                <XCircle className="w-4 h-4 shrink-0" />
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span className="truncate font-medium">{testResult.message}</span>
-            </div>
-            <span className="font-mono shrink-0">{testResult.latencyMs} ms</span>
+              {testResult.message}
+            </span>
+            <span className="font-mono shrink-0">{testResult.latencyMs}ms</span>
           </div>
         )}
 
-        {/* Engine Selector Grid */}
-        <div>
-          <label className="block text-xs font-semibold text-[var(--text-primary)] mb-2">
-            选择数据库类型（{DB_ENGINE_LIST.length} 种常见引擎）
-          </label>
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
-            {DB_ENGINE_LIST.map((item) => {
-              const active = draft.dbType === item.type;
-              return (
-                <button
-                  key={item.type}
-                  type="button"
-                  onClick={() => handleEngineChange(item.type)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                    active
-                      ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)] font-semibold"
-                      : "bg-[var(--bg-app)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                  }`}
-                >
-                  <Database
-                    className="w-3.5 h-3.5 shrink-0"
-                    style={{ color: item.color }}
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs truncate">{item.label}</div>
-                    <div className="text-[10px] font-mono text-[var(--text-muted)]">
-                      {item.isFileBased ? "File" : `:${item.defaultPort}`}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
+        {/* Engine + Name Row */}
+        <div className="grid grid-cols-12 gap-3">
+          <div className="col-span-5">
+            <FieldLabel required>数据库类型</FieldLabel>
+            <Select
+              value={draft.dbType}
+              onValueChange={(v) => handleEngineChange(v as DatabaseType)}
+              options={DB_ENGINE_LIST.map((item) => ({
+                value: item.type,
+                label: item.label,
+              }))}
+            />
+          </div>
+          <div className="col-span-7">
+            <FieldLabel required>连接名称</FieldLabel>
+            <Input
+              value={draft.name}
+              onChange={(e) => {
+                setDraft((p) => ({ ...p, name: e.target.value }));
+                setError("");
+              }}
+              placeholder={`例如：订单中心 ${engine.label}`}
+              autoFocus
+            />
           </div>
         </div>
 
-        {/* Navicat-style Configuration Tabs */}
-        <Tabs defaultValue="general" className="space-y-3">
-          <TabsList>
-            <TabsTrigger value="general">常规 (General)</TabsTrigger>
-            {!engine.isFileBased && (
-              <TabsTrigger value="ssh">
-                SSH 隧道{draft.sshTunnel.enabled ? " ●" : ""}
+        <Tabs defaultValue="general" className="space-y-3.5">
+          <div className="border-b border-[var(--border)]">
+            <TabsList>
+              <TabsTrigger value="general">
+                <Database className="w-3.5 h-3.5" style={{ color: engine.color }} />
+                常规
               </TabsTrigger>
-            )}
-            {engine.supportsSsl && (
-              <TabsTrigger value="ssl">
-                SSL / TLS{draft.ssl.enabled ? " ●" : ""}
-              </TabsTrigger>
-            )}
-            <TabsTrigger value="advanced">高级 (Advanced)</TabsTrigger>
-          </TabsList>
+              {!engine.isFileBased && (
+                <TabsTrigger value="ssh">
+                  SSH 隧道{draft.sshTunnel.enabled ? " ●" : ""}
+                </TabsTrigger>
+              )}
+              {engine.supportsSsl && (
+                <TabsTrigger value="ssl">
+                  SSL{draft.ssl.enabled ? " ●" : ""}
+                </TabsTrigger>
+              )}
+              <TabsTrigger value="advanced">高级</TabsTrigger>
+            </TabsList>
+          </div>
 
-          {/* Tab 1: General */}
           <TabsContent value="general" className="space-y-3.5 outline-none">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                  连接名称 *
-                </label>
-                <Input
-                  value={draft.name}
-                  onChange={(e) => {
-                    setDraft((p) => ({ ...p, name: e.target.value }));
-                    setError("");
-                  }}
-                  placeholder={`例如：订单中心 ${engine.label} (DEV)`}
-                />
-              </div>
-              <div>
-                <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                  备注说明
-                </label>
-                <Input
-                  value={draft.description}
-                  onChange={(e) =>
-                    setDraft((p) => ({ ...p, description: e.target.value }))
-                  }
-                  placeholder="用途或权限说明"
-                />
-              </div>
-            </div>
-
             {engine.isFileBased ? (
               <div>
-                <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                  SQLite 数据库文件路径 *
-                </label>
+                <FieldLabel required>数据库文件</FieldLabel>
                 <div className="flex gap-1.5">
                   <Input
                     value={draft.filePath}
@@ -359,7 +314,7 @@ export function DatabaseDialog({
                     variant="secondary"
                     size="icon"
                     onClick={async () => {
-                      const path = await pickLocalFile("选择 SQLite 数据库文件");
+                      const path = await pickLocalFile("选择 SQLite 文件");
                       if (path) setDraft((p) => ({ ...p, filePath: path }));
                     }}
                   >
@@ -371,26 +326,19 @@ export function DatabaseDialog({
               <>
                 <div className="grid grid-cols-12 gap-2.5">
                   <div className="col-span-6">
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      主机地址 (Host) *
-                    </label>
+                    <FieldLabel required>主机</FieldLabel>
                     <Input
                       value={draft.host}
                       onChange={(e) =>
                         setDraft((p) => ({ ...p, host: e.target.value }))
                       }
-                      placeholder="127.0.0.1 / db.internal"
                       className="font-mono"
                     />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      端口 *
-                    </label>
+                    <FieldLabel required>端口</FieldLabel>
                     <Input
                       type="number"
-                      min={1}
-                      max={65535}
                       value={draft.port}
                       onChange={(e) =>
                         setDraft((p) => ({
@@ -402,9 +350,7 @@ export function DatabaseDialog({
                     />
                   </div>
                   <div className="col-span-4">
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      {engine.dbFieldLabel}
-                    </label>
+                    <FieldLabel>{engine.dbFieldLabel}</FieldLabel>
                     <Input
                       value={draft.database}
                       onChange={(e) =>
@@ -416,11 +362,9 @@ export function DatabaseDialog({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      用户名
-                    </label>
+                    <FieldLabel>用户名</FieldLabel>
                     <Input
                       value={draft.username}
                       onChange={(e) =>
@@ -431,9 +375,7 @@ export function DatabaseDialog({
                     />
                   </div>
                   <div>
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      密码（导出配置时支持自动脱敏）
-                    </label>
+                    <FieldLabel>密码</FieldLabel>
                     <div className="relative">
                       <Input
                         type={showPwd ? "text" : "password"}
@@ -441,7 +383,7 @@ export function DatabaseDialog({
                         onChange={(e) =>
                           setDraft((p) => ({ ...p, password: e.target.value }))
                         }
-                        placeholder="留空表示无密码"
+                        placeholder="可选"
                         className="font-mono pr-8"
                       />
                       <button
@@ -461,69 +403,52 @@ export function DatabaseDialog({
               </>
             )}
 
-            {/* Multi-TAG picker */}
-            <div>
-              <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1.5">
-                归属 TAG（可多选，与 SSH 机器共用同一套目录标签体系）
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {tags.map((t) => {
-                  const checked = draft.tagIds.includes(t.id);
-                  return (
-                    <div
-                      key={t.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => toggleTag(t.id)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          toggleTag(t.id);
-                        }
-                      }}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer select-none ${
-                        checked
-                          ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)] font-medium"
-                          : "bg-[var(--bg-app)] border-[var(--border)] text-[var(--text-secondary)]"
-                      }`}
-                    >
-                      <span className="pointer-events-none flex items-center">
-                        <Checkbox checked={checked} onCheckedChange={() => {}} />
-                      </span>
-                      <span
-                        className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: t.color }}
-                      />
-                      <span>{t.name}</span>
-                    </div>
-                  );
-                })}
+            {tags.length > 0 && (
+              <div>
+                <FieldLabel>TAG 标签</FieldLabel>
+                <div className="flex flex-wrap gap-1.5">
+                  {tags.map((t) => {
+                    const checked = draft.tagIds.includes(t.id);
+                    return (
+                      <div
+                        key={t.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => toggleTag(t.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            toggleTag(t.id);
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer select-none ${
+                          checked
+                            ? "bg-[var(--accent-soft)] border-[var(--accent)] text-[var(--text-primary)] font-medium"
+                            : "bg-[var(--bg-app)] border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        <span className="pointer-events-none flex items-center">
+                          <Checkbox checked={checked} onCheckedChange={() => {}} />
+                        </span>
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: t.color }}
+                        />
+                        <span>{t.name}</span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-
-            <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border)]">
-              <div className="text-[11px] text-[var(--text-muted)] mb-1">
-                连接串预览（已隐藏密码）
-              </div>
-              <div className="font-mono text-[11.5px] text-[var(--text-secondary)] break-all select-text">
-                {buildDatabaseUri(draft, false)}
-              </div>
-            </div>
+            )}
           </TabsContent>
 
-          {/* Tab 2: SSH Tunnel */}
           {!engine.isFileBased && (
-            <TabsContent value="ssh" className="space-y-3.5 outline-none">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
-                <div>
-                  <div className="text-xs font-medium text-[var(--text-primary)]">
-                    使用 SSH 隧道连接数据库
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    可直接复用资产库中的 SSH 跳板机，测试连接时会自动建立临时隧道
-                  </div>
-                </div>
+            <TabsContent value="ssh" className="space-y-3 outline-none">
+              <div className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
+                <span className="text-xs font-medium">启用 SSH 隧道</span>
                 <Switch
+                  size="xs"
                   checked={draft.sshTunnel.enabled}
                   onCheckedChange={(v) =>
                     setDraft((p) => ({
@@ -536,11 +461,11 @@ export function DatabaseDialog({
 
               {draft.sshTunnel.enabled && (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
                     {(
                       [
-                        { mode: "machine", label: "复用已有 SSH 机器资产（推荐）" },
-                        { mode: "custom", label: "自定义跳板机参数" },
+                        { mode: "machine", label: "复用已有 SSH 机器" },
+                        { mode: "custom", label: "自定义跳板机" },
                       ] as Array<{ mode: DbSshTunnelMode; label: string }>
                     ).map((opt) => (
                       <button
@@ -552,11 +477,12 @@ export function DatabaseDialog({
                             sshTunnel: { ...p.sshTunnel, mode: opt.mode },
                           }))
                         }
-                        className={`p-2.5 rounded-lg border text-xs text-left cursor-pointer ${
+                        className={cn(
+                          "py-1.5 rounded-md text-xs cursor-pointer transition-colors",
                           draft.sshTunnel.mode === opt.mode
-                            ? "border-[var(--accent)] bg-[var(--accent-soft)] font-medium"
-                            : "border-[var(--border)] bg-[var(--bg-app)] text-[var(--text-secondary)]"
-                        }`}
+                            ? "bg-[var(--bg-card)] text-[var(--text-primary)] font-medium shadow-xs"
+                            : "text-[var(--text-muted)]",
+                        )}
                       >
                         {opt.label}
                       </button>
@@ -565,9 +491,7 @@ export function DatabaseDialog({
 
                   {draft.sshTunnel.mode === "machine" ? (
                     <div>
-                      <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                        选择 SSH 机器资产 *
-                      </label>
+                      <FieldLabel required>选择 SSH 机器</FieldLabel>
                       <Select
                         value={draft.sshTunnel.machineId}
                         onValueChange={(v) =>
@@ -576,7 +500,7 @@ export function DatabaseDialog({
                             sshTunnel: { ...p.sshTunnel, machineId: v },
                           }))
                         }
-                        placeholder="选择一台已维护的 SSH 机器..."
+                        placeholder="选择一台 SSH 机器..."
                         options={machines.map((m) => ({
                           value: m.id,
                           label: `${m.name} (${m.connection.host})`,
@@ -586,9 +510,7 @@ export function DatabaseDialog({
                   ) : (
                     <div className="grid grid-cols-12 gap-2.5">
                       <div className="col-span-6">
-                        <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                          SSH 主机 *
-                        </label>
+                        <FieldLabel required>SSH 主机</FieldLabel>
                         <Input
                           value={draft.sshTunnel.host}
                           onChange={(e) =>
@@ -597,14 +519,11 @@ export function DatabaseDialog({
                               sshTunnel: { ...p.sshTunnel, host: e.target.value },
                             }))
                           }
-                          placeholder="bastion.example.com"
                           className="font-mono"
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                          端口
-                        </label>
+                        <FieldLabel>端口</FieldLabel>
                         <Input
                           type="number"
                           value={draft.sshTunnel.port}
@@ -621,9 +540,7 @@ export function DatabaseDialog({
                         />
                       </div>
                       <div className="col-span-4">
-                        <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                          用户名
-                        </label>
+                        <FieldLabel>用户名</FieldLabel>
                         <Input
                           value={draft.sshTunnel.username}
                           onChange={(e) =>
@@ -639,9 +556,7 @@ export function DatabaseDialog({
                         />
                       </div>
                       <div className="col-span-12">
-                        <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                          私钥路径
-                        </label>
+                        <FieldLabel>私钥</FieldLabel>
                         <div className="flex gap-1.5">
                           <Input
                             value={draft.sshTunnel.identityFile}
@@ -684,81 +599,65 @@ export function DatabaseDialog({
             </TabsContent>
           )}
 
-          {/* Tab 3: SSL / TLS */}
           {engine.supportsSsl && (
-            <TabsContent value="ssl" className="space-y-3.5 outline-none">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[var(--accent)]" />
-                  <div>
-                    <div className="text-xs font-medium text-[var(--text-primary)]">
-                      启用 SSL / TLS 加密连接
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">
-                      证书路径会自动转换为 ~/... 便携格式
-                    </div>
-                  </div>
-                </div>
+            <TabsContent value="ssl" className="space-y-3 outline-none">
+              <div className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
+                <span className="text-xs font-medium">启用 SSL / TLS</span>
                 <Switch
+                  size="xs"
                   checked={draft.ssl.enabled}
                   onCheckedChange={(v) =>
                     setDraft((p) => ({ ...p, ssl: { ...p.ssl, enabled: v } }))
                   }
                 />
               </div>
-
               {draft.ssl.enabled && (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   <div>
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      SSL 模式
-                    </label>
+                    <FieldLabel>模式</FieldLabel>
                     <Select
                       value={draft.ssl.mode}
                       onValueChange={(v) =>
                         setDraft((p) => ({ ...p, ssl: { ...p.ssl, mode: v } }))
                       }
                       options={[
-                        { value: "prefer", label: "prefer（优先加密）" },
-                        { value: "require", label: "require（强制加密）" },
-                        { value: "verify-ca", label: "verify-ca（校验证书链）" },
-                        { value: "verify-full", label: "verify-full（校验链 + 主机名）" },
+                        { value: "prefer", label: "prefer" },
+                        { value: "require", label: "require" },
+                        { value: "verify-ca", label: "verify-ca" },
+                        { value: "verify-full", label: "verify-full" },
                       ]}
                     />
                   </div>
-
                   {(
                     [
-                      { key: "caCert", label: "CA 根证书 (ca.pem)" },
-                      { key: "clientCert", label: "客户端证书 (client-cert.pem)" },
-                      { key: "clientKey", label: "客户端私钥 (client-key.pem)" },
+                      { key: "caCert", label: "CA 证书" },
+                      { key: "clientCert", label: "客户端证书" },
+                      { key: "clientKey", label: "客户端私钥" },
                     ] as const
-                  ).map((field) => (
-                    <div key={field.key}>
-                      <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                        {field.label}
-                      </label>
+                  ).map((f) => (
+                    <div key={f.key}>
+                      <FieldLabel>{f.label}</FieldLabel>
                       <div className="flex gap-1.5">
                         <Input
-                          value={draft.ssl[field.key]}
+                          value={draft.ssl[f.key]}
                           onChange={(e) =>
                             setDraft((p) => ({
                               ...p,
-                              ssl: { ...p.ssl, [field.key]: e.target.value },
+                              ssl: { ...p.ssl, [f.key]: e.target.value },
                             }))
                           }
-                          placeholder="可选，点击右侧选择文件"
+                          placeholder="可选"
                           className="font-mono flex-1"
                         />
                         <Button
                           variant="secondary"
                           size="icon"
                           onClick={async () => {
-                            const path = await pickLocalFile(`选择${field.label}`);
+                            const path = await pickLocalFile(`选择${f.label}`);
                             if (path) {
                               setDraft((p) => ({
                                 ...p,
-                                ssl: { ...p.ssl, [field.key]: path },
+                                ssl: { ...p.ssl, [f.key]: path },
                               }));
                             }
                           }}
@@ -773,17 +672,12 @@ export function DatabaseDialog({
             </TabsContent>
           )}
 
-          {/* Tab 4: Advanced */}
-          <TabsContent value="advanced" className="space-y-3.5 outline-none">
+          <TabsContent value="advanced" className="space-y-3 outline-none">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                  连接超时 (秒)
-                </label>
+                <FieldLabel>超时 (秒)</FieldLabel>
                 <Input
                   type="number"
-                  min={2}
-                  max={60}
                   value={draft.advanced.connectTimeoutSecs}
                   onChange={(e) =>
                     setDraft((p) => ({
@@ -797,11 +691,10 @@ export function DatabaseDialog({
                   className="font-mono"
                 />
               </div>
-              <div className="flex items-center justify-between px-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)]">
-                <span className="text-xs text-[var(--text-primary)]">
-                  只读标识（防误操作提醒）
-                </span>
+              <div className="flex items-center justify-between px-3 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border)] mt-5 h-8">
+                <span className="text-xs">只读标识</span>
                 <Switch
+                  size="xs"
                   checked={draft.advanced.readOnly}
                   onCheckedChange={(v) =>
                     setDraft((p) => ({
@@ -814,13 +707,21 @@ export function DatabaseDialog({
             </div>
 
             <div className="grid grid-cols-2 gap-3">
+              <div>
+                <FieldLabel>备注</FieldLabel>
+                <Input
+                  value={draft.description}
+                  onChange={(e) =>
+                    setDraft((p) => ({ ...p, description: e.target.value }))
+                  }
+                  placeholder="可选"
+                />
+              </div>
               {(draft.dbType === "mysql" ||
                 draft.dbType === "mariadb" ||
                 draft.dbType === "polardb") && (
                 <div>
-                  <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                    字符集 (Charset)
-                  </label>
+                  <FieldLabel>Charset</FieldLabel>
                   <Input
                     value={draft.advanced.charset}
                     onChange={(e) =>
@@ -829,17 +730,13 @@ export function DatabaseDialog({
                         advanced: { ...p.advanced, charset: e.target.value },
                       }))
                     }
-                    placeholder="utf8mb4"
                     className="font-mono"
                   />
                 </div>
               )}
-
               {draft.dbType === "postgresql" && (
                 <div>
-                  <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                    默认 Schema
-                  </label>
+                  <FieldLabel>Schema</FieldLabel>
                   <Input
                     value={draft.advanced.schema}
                     onChange={(e) =>
@@ -853,77 +750,25 @@ export function DatabaseDialog({
                   />
                 </div>
               )}
-
               {draft.dbType === "mongodb" && (
-                <>
-                  <div>
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      Auth Source
-                    </label>
-                    <Input
-                      value={draft.advanced.authSource}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          advanced: {
-                            ...p.advanced,
-                            authSource: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="admin"
-                      className="font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                      Replica Set
-                    </label>
-                    <Input
-                      value={draft.advanced.replicaSet}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          advanced: {
-                            ...p.advanced,
-                            replicaSet: e.target.value,
-                          },
-                        }))
-                      }
-                      placeholder="rs0（可选）"
-                      className="font-mono"
-                    />
-                  </div>
-                </>
-              )}
-
-              {draft.dbType === "oracle" && (
                 <div>
-                  <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                    Service Name / SID
-                  </label>
+                  <FieldLabel>Auth Source</FieldLabel>
                   <Input
-                    value={draft.advanced.serviceName}
+                    value={draft.advanced.authSource}
                     onChange={(e) =>
                       setDraft((p) => ({
                         ...p,
-                        advanced: {
-                          ...p.advanced,
-                          serviceName: e.target.value,
-                        },
+                        advanced: { ...p.advanced, authSource: e.target.value },
                       }))
                     }
-                    placeholder="ORCL"
+                    placeholder="admin"
                     className="font-mono"
                   />
                 </div>
               )}
-
               {draft.dbType === "oceanbase" && (
                 <div>
-                  <label className="block text-[11.5px] text-[var(--text-secondary)] mb-1">
-                    租户名 (Tenant)
-                  </label>
+                  <FieldLabel>租户 (Tenant)</FieldLabel>
                   <Input
                     value={draft.advanced.tenant}
                     onChange={(e) =>
@@ -932,7 +777,6 @@ export function DatabaseDialog({
                         advanced: { ...p.advanced, tenant: e.target.value },
                       }))
                     }
-                    placeholder="sys / biz_tenant"
                     className="font-mono"
                   />
                 </div>
@@ -941,6 +785,6 @@ export function DatabaseDialog({
           </TabsContent>
         </Tabs>
       </div>
-    </SlideSheet>
+    </ModalDialog>
   );
 }
