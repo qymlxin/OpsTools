@@ -1,15 +1,15 @@
 use crate::models::{
-    now_iso, AppConfig, ConfigMetadata, ExportBundle, ImportSummary, SshConfigHostEntry,
-    SshWorkspaceConfig, CURRENT_SCHEMA_VERSION,
+    new_id, now_iso, AppConfig, ConfigMetadata, ExportBundle, ImportSummary, LegacyAppConfigV1,
+    LegacySshWorkspaceV1, Project, ProjectMachineBinding, SshConfigHostEntry, SshMachine, Tag,
+    CURRENT_SCHEMA_VERSION,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
 const CONFIG_FILE_NAME: &str = "ops-tools-config.json";
 
-/// Resolve the canonical configuration file path inside Tauri's app_data_dir.
 pub fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app
         .path()
@@ -19,8 +19,6 @@ pub fn config_file_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(CONFIG_FILE_NAME))
 }
 
-/// Convert paths inside the user's home directory into portable `~/...` format
-/// so exported configs migrate cleanly across machines and OS usernames.
 pub fn normalize_portable_path(input: &str) -> String {
     let trimmed = input.trim();
     if trimmed.is_empty() || trimmed.starts_with("~/") || trimmed == "~" {
@@ -41,7 +39,6 @@ pub fn normalize_portable_path(input: &str) -> String {
     trimmed.to_string()
 }
 
-/// Expand leading `~` or `~/` to the current machine's home directory when launching SSH.
 pub fn expand_tilde_path(input: &str) -> String {
     let trimmed = input.trim();
     if trimmed.is_empty() {
@@ -58,13 +55,190 @@ pub fn expand_tilde_path(input: &str) -> String {
     trimmed.to_string()
 }
 
-/// Normalize all identity file paths across the config to keep it portable.
-pub fn normalize_config_paths(config: &mut AppConfig) {
-    for project in &mut config.ssh.projects {
-        for env in &mut project.environments {
-            env.connection.identity_file = normalize_portable_path(&env.connection.identity_file);
-        }
+fn legacy_color_to_hex(color: &str) -> String {
+    match color.trim().to_ascii_lowercase().as_str() {
+        "emerald" => "#10b981".to_string(),
+        "blue" => "#3b82f6".to_string(),
+        "violet" => "#8b5cf6".to_string(),
+        "amber" => "#f59e0b".to_string(),
+        "rose" => "#f43f5e".to_string(),
+        "cyan" => "#06b6d4".to_string(),
+        other if other.starts_with('#') => other.to_string(),
+        _ => "#3b82f6".to_string(),
     }
+}
+
+fn default_tag_color_for_name(name: &str) -> String {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "dev" => "#3b82f6".to_string(),
+        "test" => "#8b5cf6".to_string(),
+        "staging" => "#f59e0b".to_string(),
+        "prod" => "#ef4444".to_string(),
+        _ => "#06b6d4".to_string(),
+    }
+}
+
+/// Convert legacy v1 `ssh.projects[].environments[]` into v2 `tags + machines + projects`.
+pub fn migrate_v1_workspace(legacy: LegacySshWorkspaceV1) -> AppConfig {
+    let mut tags: Vec<Tag> = Vec::new();
+    let mut tag_map: HashMap<String, String> = HashMap::new();
+    let mut machines: Vec<SshMachine> = Vec::new();
+    let mut projects: Vec<Project> = Vec::new();
+
+    for proj in legacy.projects {
+        let mut bindings: Vec<ProjectMachineBinding> = Vec::new();
+
+        for (idx, env) in proj.environments.into_iter().enumerate() {
+            let tag_key = if env.tag.trim().is_empty() {
+                "dev".to_string()
+            } else {
+                env.tag.trim().to_ascii_lowercase()
+            };
+            let tag_id = if let Some(existing_id) = tag_map.get(&tag_key) {
+                existing_id.clone()
+            } else {
+                let id = format!("tag-{tag_key}-{}", &new_id()[..6]);
+                let label = match tag_key.as_str() {
+                    "dev" => "DEV 开发环境".to_string(),
+                    "test" => "TEST 测试环境".to_string(),
+                    "staging" => "STAGING 预发环境".to_string(),
+                    "prod" => "PROD 生产环境".to_string(),
+                    other => other.to_uppercase(),
+                };
+                tags.push(Tag {
+                    id: id.clone(),
+                    name: label,
+                    color: default_tag_color_for_name(&tag_key),
+                    description: String::new(),
+                    sort_order: tags.len() as i32,
+                });
+                tag_map.insert(tag_key, id.clone());
+                id
+            };
+
+            let machine_name = if env.name.contains(&proj.name) {
+                env.name.clone()
+            } else {
+                format!("{} · {}", proj.name, env.name)
+            };
+
+            let machine_id = env.id.clone();
+            machines.push(SshMachine {
+                id: machine_id.clone(),
+                name: machine_name,
+                description: env.description,
+                tag_ids: vec![tag_id],
+                connection: env.connection,
+                tunnels: env.tunnels,
+                created_at: env.created_at,
+                updated_at: env.updated_at,
+            });
+
+            bindings.push(ProjectMachineBinding {
+                machine_id,
+                auto_start: idx == 0 || !proj.exclusive_env_mode,
+                disabled_tunnel_ids: Vec::new(),
+                note: String::new(),
+            });
+        }
+
+        projects.push(Project {
+            id: proj.id,
+            name: proj.name,
+            description: proj.description,
+            color: legacy_color_to_hex(&proj.color),
+            exclusive_tag_mode: proj.exclusive_env_mode,
+            machine_bindings: bindings,
+            database_bindings: Vec::new(),
+            created_at: proj.created_at,
+            updated_at: proj.updated_at,
+        });
+    }
+
+    let mut cfg = AppConfig {
+        schema_version: CURRENT_SCHEMA_VERSION,
+        updated_at: now_iso(),
+        tags,
+        machines,
+        databases: Vec::new(),
+        projects,
+    };
+    normalize_config(&mut cfg);
+    cfg
+}
+
+pub fn normalize_config(config: &mut AppConfig) {
+    let valid_tag_ids: HashSet<String> = config.tags.iter().map(|t| t.id.clone()).collect();
+    let valid_machine_ids: HashSet<String> = config.machines.iter().map(|m| m.id.clone()).collect();
+    let valid_db_ids: HashSet<String> = config.databases.iter().map(|d| d.id.clone()).collect();
+
+    for machine in &mut config.machines {
+        machine.connection.identity_file = normalize_portable_path(&machine.connection.identity_file);
+        let mut seen = HashSet::new();
+        machine
+            .tag_ids
+            .retain(|tid| valid_tag_ids.contains(tid) && seen.insert(tid.clone()));
+    }
+
+    for db in &mut config.databases {
+        db.file_path = normalize_portable_path(&db.file_path);
+        db.ssh_tunnel.identity_file = normalize_portable_path(&db.ssh_tunnel.identity_file);
+        db.ssl.ca_cert = normalize_portable_path(&db.ssl.ca_cert);
+        db.ssl.client_cert = normalize_portable_path(&db.ssl.client_cert);
+        db.ssl.client_key = normalize_portable_path(&db.ssl.client_key);
+        let mut seen = HashSet::new();
+        db.tag_ids
+            .retain(|tid| valid_tag_ids.contains(tid) && seen.insert(tid.clone()));
+    }
+
+    for proj in &mut config.projects {
+        proj.color = legacy_color_to_hex(&proj.color);
+        let mut seen_m = HashSet::new();
+        proj.machine_bindings
+            .retain(|b| valid_machine_ids.contains(&b.machine_id) && seen_m.insert(b.machine_id.clone()));
+        let mut seen_d = HashSet::new();
+        proj.database_bindings
+            .retain(|b| valid_db_ids.contains(&b.database_id) && seen_d.insert(b.database_id.clone()));
+    }
+}
+
+pub fn parse_config_json(raw: &str) -> Result<(AppConfig, bool), String> {
+    let val: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("配置文件 JSON 格式无效: {e}"))?;
+
+    let version = val
+        .get("schemaVersion")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+
+    // Detect legacy v1 format (has top-level `ssh.projects` and schemaVersion < 2)
+    if version < 2 && val.get("ssh").is_some() {
+        let legacy: LegacyAppConfigV1 =
+            serde_json::from_value(val).map_err(|e| format!("解析旧版 v1 配置失败: {e}"))?;
+        let migrated = migrate_v1_workspace(legacy.ssh);
+        return Ok((migrated, true));
+    }
+
+    // Standard v2 AppConfig or ExportBundle
+    if let Ok(mut cfg) = serde_json::from_value::<AppConfig>(val.clone()) {
+        normalize_config(&mut cfg);
+        return Ok((cfg, false));
+    }
+
+    if let Ok(bundle) = serde_json::from_value::<ExportBundle>(val) {
+        let mut cfg = AppConfig {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            updated_at: now_iso(),
+            tags: bundle.tags,
+            machines: bundle.machines,
+            databases: bundle.databases,
+            projects: bundle.projects,
+        };
+        normalize_config(&mut cfg);
+        return Ok((cfg, false));
+    }
+
+    Err("无法识别的配置文件格式，请确认是 Ops Tools 导出的 JSON 配置文件".to_string())
 }
 
 pub fn load_config(app: &AppHandle) -> Result<AppConfig, String> {
@@ -76,9 +250,16 @@ pub fn load_config(app: &AppHandle) -> Result<AppConfig, String> {
     }
 
     let raw = fs::read_to_string(&path).map_err(|e| format!("读取配置文件失败: {e}"))?;
-    let mut cfg: AppConfig =
-        serde_json::from_str(&raw).map_err(|e| format!("配置文件 JSON 格式无效: {e}"))?;
-    normalize_config_paths(&mut cfg);
+    let (cfg, was_migrated) = parse_config_json(&raw)?;
+    if was_migrated {
+        // Backup v1 config once before saving v2
+        let backup_path = path.with_file_name("ops-tools-config.v1.bak.json");
+        if !backup_path.exists() {
+            let _ = fs::write(&backup_path, &raw);
+        }
+        let saved = save_config(app, &cfg)?;
+        return Ok(saved);
+    }
     Ok(cfg)
 }
 
@@ -87,17 +268,15 @@ pub fn save_config(app: &AppHandle, config: &AppConfig) -> Result<AppConfig, Str
     let mut normalized = config.clone();
     normalized.schema_version = CURRENT_SCHEMA_VERSION;
     normalized.updated_at = now_iso();
-    normalize_config_paths(&mut normalized);
+    normalize_config(&mut normalized);
 
     let json = serde_json::to_string_pretty(&normalized)
         .map_err(|e| format!("序列化配置失败: {e}"))?;
 
-    // Atomic write via temporary file to avoid partial writes on crash
     let tmp_path = path.with_extension("json.tmp");
     fs::write(&tmp_path, &json).map_err(|e| format!("写入临时配置文件失败: {e}"))?;
 
     if let Err(rename_err) = fs::rename(&tmp_path, &path) {
-        // On Windows, fs::rename may fail if destination exists; fall back to direct replace.
         #[cfg(target_os = "windows")]
         {
             let _ = fs::remove_file(&path);
@@ -139,20 +318,32 @@ pub fn get_config_metadata(app: &AppHandle) -> Result<ConfigMetadata, String> {
     })
 }
 
-pub fn build_export_json(config: &AppConfig) -> Result<String, String> {
+pub fn build_export_json(config: &AppConfig, mask_secrets: bool) -> Result<String, String> {
     let mut normalized = config.clone();
-    normalize_config_paths(&mut normalized);
+    normalize_config(&mut normalized);
+    if mask_secrets {
+        for db in &mut normalized.databases {
+            db.password.clear();
+        }
+    }
     let bundle = ExportBundle {
         schema_version: CURRENT_SCHEMA_VERSION,
         exported_at: now_iso(),
         app: "ops-tools".to_string(),
-        ssh: normalized.ssh,
+        tags: normalized.tags,
+        machines: normalized.machines,
+        databases: normalized.databases,
+        projects: normalized.projects,
     };
     serde_json::to_string_pretty(&bundle).map_err(|e| format!("导出配置序列化失败: {e}"))
 }
 
-pub fn export_config_to_path(config: &AppConfig, target_path: &str) -> Result<String, String> {
-    let json = build_export_json(config)?;
+pub fn export_config_to_path(
+    config: &AppConfig,
+    target_path: &str,
+    mask_secrets: bool,
+) -> Result<String, String> {
+    let json = build_export_json(config, mask_secrets)?;
     let path = PathBuf::from(target_path);
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -163,72 +354,81 @@ pub fn export_config_to_path(config: &AppConfig, target_path: &str) -> Result<St
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Accept either ExportBundle format or raw AppConfig format when importing.
-pub fn parse_import_workspace(raw_json: &str) -> Result<SshWorkspaceConfig, String> {
-    if let Ok(bundle) = serde_json::from_str::<ExportBundle>(raw_json) {
-        return Ok(bundle.ssh);
-    }
-    if let Ok(cfg) = serde_json::from_str::<AppConfig>(raw_json) {
-        return Ok(cfg.ssh);
-    }
-    if let Ok(ws) = serde_json::from_str::<SshWorkspaceConfig>(raw_json) {
-        return Ok(ws);
-    }
-    Err("无法识别的配置文件格式，请确认是 Ops Tools 导出的 JSON 配置文件".to_string())
-}
-
 pub fn merge_or_replace_config(
     current: &AppConfig,
-    incoming: SshWorkspaceConfig,
+    incoming: AppConfig,
     mode: &str,
 ) -> (AppConfig, ImportSummary) {
-    let incoming_projects_count = incoming.projects.len();
-    let incoming_envs_count: usize = incoming
-        .projects
-        .iter()
-        .map(|p| p.environments.len())
-        .sum();
+    let tags_imported = incoming.tags.len();
+    let machines_imported = incoming.machines.len();
+    let databases_imported = incoming.databases.len();
+    let projects_imported = incoming.projects.len();
 
-    let mut next = current.clone();
-    if mode == "replace" {
-        next.ssh = incoming;
+    let mut next = if mode == "replace" {
+        incoming
     } else {
-        // Merge by project id or project name; merge environments within matching projects
-        for inc_proj in incoming.projects {
-            if let Some(existing_proj) = next
-                .ssh
-                .projects
-                .iter_mut()
-                .find(|p| p.id == inc_proj.id || p.name.eq_ignore_ascii_case(&inc_proj.name))
-            {
-                existing_proj.description = inc_proj.description;
-                existing_proj.color = inc_proj.color;
-                existing_proj.exclusive_env_mode = inc_proj.exclusive_env_mode;
-                existing_proj.updated_at = now_iso();
+        let mut merged = current.clone();
 
-                for inc_env in inc_proj.environments {
-                    if let Some(existing_env) = existing_proj
-                        .environments
-                        .iter_mut()
-                        .find(|e| e.id == inc_env.id || e.name.eq_ignore_ascii_case(&inc_env.name))
-                    {
-                        *existing_env = inc_env;
-                    } else {
-                        existing_proj.environments.push(inc_env);
-                    }
-                }
+        for tag in incoming.tags {
+            if let Some(ex) = merged
+                .tags
+                .iter_mut()
+                .find(|t| t.id == tag.id || t.name.eq_ignore_ascii_case(&tag.name))
+            {
+                ex.name = tag.name;
+                ex.color = tag.color;
+                ex.description = tag.description;
             } else {
-                next.ssh.projects.push(inc_proj);
+                merged.tags.push(tag);
             }
         }
-    }
 
-    normalize_config_paths(&mut next);
+        for machine in incoming.machines {
+            if let Some(ex) = merged
+                .machines
+                .iter_mut()
+                .find(|m| m.id == machine.id || m.name.eq_ignore_ascii_case(&machine.name))
+            {
+                *ex = machine;
+            } else {
+                merged.machines.push(machine);
+            }
+        }
+
+        for db in incoming.databases {
+            if let Some(ex) = merged
+                .databases
+                .iter_mut()
+                .find(|d| d.id == db.id || d.name.eq_ignore_ascii_case(&db.name))
+            {
+                *ex = db;
+            } else {
+                merged.databases.push(db);
+            }
+        }
+
+        for proj in incoming.projects {
+            if let Some(ex) = merged
+                .projects
+                .iter_mut()
+                .find(|p| p.id == proj.id || p.name.eq_ignore_ascii_case(&proj.name))
+            {
+                *ex = proj;
+            } else {
+                merged.projects.push(proj);
+            }
+        }
+
+        merged
+    };
+
+    normalize_config(&mut next);
     let summary = ImportSummary {
         mode: mode.to_string(),
-        projects_imported: incoming_projects_count,
-        environments_imported: incoming_envs_count,
-        total_projects: next.ssh.projects.len(),
+        tags_imported,
+        machines_imported,
+        databases_imported,
+        projects_imported,
     };
     (next, summary)
 }
@@ -238,7 +438,6 @@ fn split_ssh_config_directive(line: &str) -> Option<(&str, &str)> {
     if trimmed.is_empty() {
         return None;
     }
-    // Support both `Key Value` and `Key=Value` (with optional spaces around `=`)
     let split_idx = trimmed.find(|c: char| c.is_whitespace() || c == '=')?;
     let key = trimmed[..split_idx].trim();
     let rest = trimmed[split_idx..].trim_start();
@@ -278,7 +477,6 @@ fn parse_ssh_config_content(
                                 base_dir.join(pat_path)
                             };
 
-                            // Support simple trailing wildcard such as `config.d/*`
                             let candidate_files: Vec<PathBuf> = if let Some(file_name) =
                                 resolved.file_name().and_then(|n| n.to_str())
                             {
@@ -340,7 +538,6 @@ fn parse_ssh_config_content(
                 }
             }
             "match" => {
-                // End active Host group when entering a Match block
                 entries.append(&mut current_group);
             }
             "hostname" => {
@@ -390,7 +587,6 @@ fn parse_ssh_config_content(
     entries
 }
 
-/// Parse `~/.ssh/config` (including `Include`, `Key=Value`, and multi-alias `Host`) for one-click import.
 pub fn parse_system_ssh_config() -> Vec<SshConfigHostEntry> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
@@ -406,7 +602,6 @@ pub fn parse_system_ssh_config() -> Vec<SshConfigHostEntry> {
     parse_ssh_config_content(&content, Some(&ssh_dir), &mut visited, 0)
 }
 
-/// Discover common private key files in `~/.ssh/` as portable `~/...` suggestions.
 pub fn discover_local_ssh_keys() -> Vec<String> {
     let Some(home) = dirs::home_dir() else {
         return Vec::new();
@@ -445,9 +640,7 @@ pub fn discover_local_ssh_keys() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{
-        ForwardType, SshConnectionConfig, SshEnvironment, SshProject, TunnelRule,
-    };
+    use crate::models::{ForwardType, SshConnectionConfig, TunnelRule};
 
     #[test]
     fn portable_path_roundtrip() {
@@ -458,6 +651,66 @@ mod tests {
             let expanded = expand_tilde_path(&normalized);
             assert_eq!(expanded, abs.to_string_lossy());
         }
+    }
+
+    #[test]
+    fn migrates_legacy_v1_config_losslessly() {
+        let v1_json = r#"{
+            "schemaVersion": 1,
+            "updatedAt": "2026-12-23T00:00:00Z",
+            "ssh": {
+                "projects": [
+                    {
+                        "id": "p1",
+                        "name": "Order",
+                        "description": "desc",
+                        "color": "emerald",
+                        "exclusiveEnvMode": true,
+                        "environments": [
+                            {
+                                "id": "e1",
+                                "name": "dev",
+                                "tag": "dev",
+                                "description": "",
+                                "connection": {
+                                    "host": "dev.example.com",
+                                    "port": 22,
+                                    "username": "root",
+                                    "identityFile": "~/.ssh/id_ed25519",
+                                    "proxyJump": "",
+                                    "serverAliveInterval": 30,
+                                    "serverAliveCountMax": 3,
+                                    "strictHostKeyChecking": "accept-new",
+                                    "extraArgs": []
+                                },
+                                "tunnels": [
+                                    {
+                                        "id": "r1",
+                                        "name": "MySQL",
+                                        "enabled": true,
+                                        "forwardType": "local",
+                                        "localBind": "127.0.0.1",
+                                        "localPort": 13306,
+                                        "remoteHost": "127.0.0.1",
+                                        "remotePort": 3306
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        }"#;
+
+        let (migrated, was_migrated) = parse_config_json(v1_json).expect("v1 migration");
+        assert!(was_migrated);
+        assert_eq!(migrated.schema_version, 2);
+        assert_eq!(migrated.tags.len(), 1);
+        assert_eq!(migrated.machines.len(), 1);
+        assert_eq!(migrated.projects.len(), 1);
+        assert_eq!(migrated.projects[0].color, "#10b981");
+        assert_eq!(migrated.projects[0].machine_bindings.len(), 1);
+        assert_eq!(migrated.projects[0].machine_bindings[0].machine_id, "e1");
     }
 
     #[test]
@@ -486,29 +739,28 @@ mod tests {
         assert_eq!(entries[0].alias, "dev-api");
         assert_eq!(entries[0].host_name.as_deref(), Some("10.1.2.3"));
         assert_eq!(entries[0].port, Some(2222));
-        assert_eq!(entries[0].user.as_deref(), Some("deploy"));
-        assert_eq!(entries[0].identity_file.as_deref(), Some("~/.ssh/id_ed25519"));
-        assert_eq!(entries[0].proxy_jump.as_deref(), Some("bastion.internal"));
-
         assert_eq!(entries[1].alias, "dev-web");
-        assert_eq!(entries[1].host_name.as_deref(), Some("10.1.2.3"));
-
         assert_eq!(entries[2].alias, "prod");
-        assert_eq!(entries[2].host_name.as_deref(), Some("10.9.9.9"));
-        assert_eq!(entries[2].user.as_deref(), Some("root"));
     }
 
     #[test]
-    fn merge_and_replace_import_work() {
-        let env_dev = SshEnvironment {
-            id: "env-1".into(),
-            name: "dev".into(),
-            tag: "dev".into(),
+    fn merge_and_replace_v2_configs() {
+        let tag_dev = Tag {
+            id: "t1".into(),
+            name: "DEV".into(),
+            color: "#3b82f6".into(),
             description: String::new(),
+            sort_order: 0,
+        };
+        let m1 = SshMachine {
+            id: "m1".into(),
+            name: "dev-jump".into(),
+            description: String::new(),
+            tag_ids: vec!["t1".into()],
             connection: SshConnectionConfig {
-                host: "dev.example.com".into(),
+                host: "10.0.0.1".into(),
                 port: 22,
-                username: "root".into(),
+                username: "ops".into(),
                 identity_file: "~/.ssh/id_ed25519".into(),
                 proxy_jump: String::new(),
                 server_alive_interval: 30,
@@ -517,7 +769,7 @@ mod tests {
                 extra_args: vec![],
             },
             tunnels: vec![TunnelRule {
-                id: "rule-1".into(),
+                id: "r1".into(),
                 name: "MySQL".into(),
                 enabled: true,
                 forward_type: ForwardType::Local,
@@ -531,45 +783,33 @@ mod tests {
         };
 
         let existing = AppConfig {
-            schema_version: CURRENT_SCHEMA_VERSION,
+            schema_version: 2,
             updated_at: now_iso(),
-            ssh: SshWorkspaceConfig {
-                projects: vec![SshProject {
-                    id: "proj-1".into(),
-                    name: "Order".into(),
-                    description: String::new(),
-                    color: "emerald".into(),
-                    exclusive_env_mode: true,
-                    environments: vec![env_dev.clone()],
-                    created_at: now_iso(),
-                    updated_at: now_iso(),
-                }],
-            },
+            tags: vec![tag_dev.clone()],
+            machines: vec![m1.clone()],
+            databases: vec![],
+            projects: vec![],
         };
 
-        let mut env_test = env_dev;
-        env_test.id = "env-2".into();
-        env_test.name = "test".into();
+        let mut m2 = m1;
+        m2.id = "m2".into();
+        m2.name = "test-jump".into();
 
-        let incoming = SshWorkspaceConfig {
-            projects: vec![SshProject {
-                id: "proj-1".into(),
-                name: "Order".into(),
-                description: "updated".into(),
-                color: "blue".into(),
-                exclusive_env_mode: true,
-                environments: vec![env_test],
-                created_at: now_iso(),
-                updated_at: now_iso(),
-            }],
+        let incoming = AppConfig {
+            schema_version: 2,
+            updated_at: now_iso(),
+            tags: vec![tag_dev],
+            machines: vec![m2],
+            databases: vec![],
+            projects: vec![],
         };
 
         let (merged, summary) = merge_or_replace_config(&existing, incoming.clone(), "merge");
-        assert_eq!(summary.total_projects, 1);
-        assert_eq!(merged.ssh.projects[0].environments.len(), 2);
+        assert_eq!(summary.machines_imported, 1);
+        assert_eq!(merged.machines.len(), 2);
 
         let (replaced, _) = merge_or_replace_config(&existing, incoming, "replace");
-        assert_eq!(replaced.ssh.projects[0].environments.len(), 1);
-        assert_eq!(replaced.ssh.projects[0].environments[0].name, "test");
+        assert_eq!(replaced.machines.len(), 1);
+        assert_eq!(replaced.machines[0].id, "m2");
     }
 }

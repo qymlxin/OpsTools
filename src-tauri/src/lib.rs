@@ -1,4 +1,6 @@
 mod config_store;
+mod db_tester;
+mod machine_monitor;
 mod models;
 mod ssh_manager;
 mod tray;
@@ -6,17 +8,23 @@ mod tray;
 use config_store::{
     build_export_json, config_file_path, discover_local_ssh_keys, export_config_to_path,
     get_config_metadata, load_config, merge_or_replace_config, normalize_portable_path,
-    parse_import_workspace, parse_system_ssh_config, save_config,
+    parse_config_json, parse_system_ssh_config, save_config,
 };
+use db_tester::test_database_connection;
+use machine_monitor::fetch_machine_metrics;
 use models::{
-    AppConfig, ConfigMetadata, EnvRuntimeState, ImportSummary, LogEntry, SshConfigHostEntry,
-    SshEnvironment,
+    AppConfig, ConfigMetadata, DatabaseAsset, DbTestResult, ImportSummary, LogEntry,
+    MachineMetricsSnapshot, MachineRuntimeState, ProjectBatchResult, SshConfigHostEntry,
+    SshMachine,
 };
 use ssh_manager::SshManager;
+use std::collections::HashSet;
 use std::fs;
 use std::process::Command;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
-use tray::{hide_to_background, quit_application, refresh_tray, setup_tray, show_main_window, AppQuitFlag};
+use tray::{
+    hide_to_background, quit_application, refresh_tray, setup_tray, show_main_window, AppQuitFlag,
+};
 
 #[tauri::command]
 fn get_app_config(app: AppHandle) -> Result<AppConfig, String> {
@@ -36,15 +44,19 @@ fn get_config_info(app: AppHandle) -> Result<ConfigMetadata, String> {
 }
 
 #[tauri::command]
-fn get_export_json(app: AppHandle) -> Result<String, String> {
+fn get_export_json(app: AppHandle, mask_secrets: Option<bool>) -> Result<String, String> {
     let config = load_config(&app)?;
-    build_export_json(&config)
+    build_export_json(&config, mask_secrets.unwrap_or(true))
 }
 
 #[tauri::command]
-fn export_config_file(app: AppHandle, target_path: String) -> Result<String, String> {
+fn export_config_file(
+    app: AppHandle,
+    target_path: String,
+    mask_secrets: Option<bool>,
+) -> Result<String, String> {
     let config = load_config(&app)?;
-    export_config_to_path(&config, &target_path)
+    export_config_to_path(&config, &target_path, mask_secrets.unwrap_or(true))
 }
 
 #[tauri::command]
@@ -54,7 +66,7 @@ fn import_config_file(
     mode: String,
 ) -> Result<(AppConfig, ImportSummary), String> {
     let raw = fs::read_to_string(&source_path).map_err(|e| format!("读取导入文件失败: {e}"))?;
-    let incoming = parse_import_workspace(&raw)?;
+    let (incoming, _) = parse_config_json(&raw)?;
     let current = load_config(&app)?;
     let (next, summary) = merge_or_replace_config(&current, incoming, &mode);
     let saved = save_config(&app, &next)?;
@@ -68,7 +80,7 @@ fn import_config_json(
     raw_json: String,
     mode: String,
 ) -> Result<(AppConfig, ImportSummary), String> {
-    let incoming = parse_import_workspace(&raw_json)?;
+    let (incoming, _) = parse_config_json(&raw_json)?;
     let current = load_config(&app)?;
     let (next, summary) = merge_or_replace_config(&current, incoming, &mode);
     let saved = save_config(&app, &next)?;
@@ -128,103 +140,126 @@ fn list_local_ssh_keys() -> Vec<String> {
 }
 
 #[tauri::command]
-fn preview_ssh_command(env: SshEnvironment) -> String {
-    SshManager::format_ssh_command(&env)
+fn preview_ssh_command(machine: SshMachine, disabled_tunnel_ids: Option<Vec<String>>) -> String {
+    SshManager::format_ssh_command(&machine, &disabled_tunnel_ids.unwrap_or_default())
 }
 
 #[tauri::command]
-fn get_tunnel_states(manager: State<'_, SshManager>) -> Vec<EnvRuntimeState> {
+fn get_tunnel_states(manager: State<'_, SshManager>) -> Vec<MachineRuntimeState> {
     manager.get_all_states()
 }
 
 #[tauri::command]
-fn get_tunnel_logs(manager: State<'_, SshManager>, env_id: String) -> Vec<LogEntry> {
-    manager.get_logs(&env_id)
+fn get_tunnel_logs(manager: State<'_, SshManager>, machine_id: String) -> Vec<LogEntry> {
+    manager.get_logs(&machine_id)
 }
 
 #[tauri::command]
-fn clear_tunnel_logs(manager: State<'_, SshManager>, env_id: String) {
-    manager.clear_logs(&env_id);
+fn clear_tunnel_logs(manager: State<'_, SshManager>, machine_id: String) {
+    manager.clear_logs(&machine_id);
 }
 
 #[tauri::command]
-fn start_ssh_env(
+fn start_ssh_machine(
+    app: AppHandle,
+    manager: State<'_, SshManager>,
+    machine_id: String,
+    disabled_tunnel_ids: Option<Vec<String>>,
+) -> Result<MachineRuntimeState, String> {
+    let config = load_config(&app)?;
+    let machine = config
+        .machines
+        .iter()
+        .find(|m| m.id == machine_id)
+        .ok_or_else(|| "未找到对应的 SSH 机器配置".to_string())?;
+    manager.start_machine(&app, machine, &disabled_tunnel_ids.unwrap_or_default())
+}
+
+#[tauri::command]
+fn stop_ssh_machine(
+    app: AppHandle,
+    manager: State<'_, SshManager>,
+    machine_id: String,
+) -> Result<MachineRuntimeState, String> {
+    manager.stop_machine(&app, &machine_id)
+}
+
+#[tauri::command]
+fn restart_ssh_machine(
+    app: AppHandle,
+    manager: State<'_, SshManager>,
+    machine_id: String,
+    disabled_tunnel_ids: Option<Vec<String>>,
+) -> Result<MachineRuntimeState, String> {
+    let config = load_config(&app)?;
+    let machine = config
+        .machines
+        .iter()
+        .find(|m| m.id == machine_id)
+        .ok_or_else(|| "未找到对应的 SSH 机器配置".to_string())?;
+    let _ = manager.stop_machine(&app, &machine_id);
+    manager.start_machine(&app, machine, &disabled_tunnel_ids.unwrap_or_default())
+}
+
+#[tauri::command]
+fn start_project_tunnels(
     app: AppHandle,
     manager: State<'_, SshManager>,
     project_id: String,
-    env_id: String,
-) -> Result<EnvRuntimeState, String> {
+    tag_id: Option<String>,
+) -> Result<ProjectBatchResult, String> {
     let config = load_config(&app)?;
-    let project = config
-        .ssh
+    let proj = config
         .projects
         .iter()
         .find(|p| p.id == project_id)
         .ok_or_else(|| "未找到对应的项目配置".to_string())?;
-    let env = project
-        .environments
-        .iter()
-        .find(|e| e.id == env_id)
-        .ok_or_else(|| "未找到对应的环境配置".to_string())?;
-    manager.start_environment(&app, project, env)
-}
 
-#[tauri::command]
-fn stop_ssh_env(
-    app: AppHandle,
-    manager: State<'_, SshManager>,
-    env_id: String,
-) -> Result<EnvRuntimeState, String> {
-    manager.stop_environment(&app, &env_id)
-}
+    let mut targets: Vec<(&SshMachine, Vec<String>)> = Vec::new();
+    for b in &proj.machine_bindings {
+        if let Some(m) = config.machines.iter().find(|m| m.id == b.machine_id) {
+            if let Some(ref filter_tag) = tag_id {
+                if m.tag_ids.contains(filter_tag) {
+                    targets.push((m, b.disabled_tunnel_ids.clone()));
+                }
+            } else if b.auto_start {
+                targets.push((m, b.disabled_tunnel_ids.clone()));
+            }
+        }
+    }
 
-#[tauri::command]
-fn switch_ssh_env(
-    app: AppHandle,
-    manager: State<'_, SshManager>,
-    project_id: String,
-    target_env_id: String,
-) -> Result<EnvRuntimeState, String> {
-    let config = load_config(&app)?;
-    let mut project = config
-        .ssh
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .cloned()
-        .ok_or_else(|| "未找到对应的项目配置".to_string())?;
-    let env = project
-        .environments
-        .iter()
-        .find(|e| e.id == target_env_id)
-        .cloned()
-        .ok_or_else(|| "未找到对应的目标环境配置".to_string())?;
+    if targets.is_empty() {
+        return Err("该项目下没有符合条件的待启动机器".to_string());
+    }
 
-    project.exclusive_env_mode = true;
-    manager.start_environment(&app, &project, &env)
-}
+    let mut stopped_ids = Vec::new();
+    if tag_id.is_some() && proj.exclusive_tag_mode {
+        let target_set: HashSet<&str> = targets.iter().map(|(m, _)| m.id.as_str()).collect();
+        for b in &proj.machine_bindings {
+            if !target_set.contains(b.machine_id.as_str())
+                && manager.is_machine_active(&b.machine_id)
+            {
+                let _ = manager.stop_machine(&app, &b.machine_id);
+                stopped_ids.push(b.machine_id.clone());
+            }
+        }
+    }
 
-#[tauri::command]
-fn restart_ssh_env(
-    app: AppHandle,
-    manager: State<'_, SshManager>,
-    project_id: String,
-    env_id: String,
-) -> Result<EnvRuntimeState, String> {
-    let config = load_config(&app)?;
-    let project = config
-        .ssh
-        .projects
-        .iter()
-        .find(|p| p.id == project_id)
-        .ok_or_else(|| "未找到对应的项目配置".to_string())?;
-    let env = project
-        .environments
-        .iter()
-        .find(|e| e.id == env_id)
-        .ok_or_else(|| "未找到对应的环境配置".to_string())?;
-    let _ = manager.stop_environment(&app, &env_id);
-    manager.start_environment(&app, project, env)
+    let mut started_ids = Vec::new();
+    let mut errors = Vec::new();
+    for (m, disabled) in targets {
+        match manager.start_machine(&app, m, &disabled) {
+            Ok(_) => started_ids.push(m.id.clone()),
+            Err(e) => errors.push(format!("{}: {e}", m.name)),
+        }
+    }
+
+    refresh_tray(&app);
+    Ok(ProjectBatchResult {
+        started_ids,
+        stopped_ids,
+        errors,
+    })
 }
 
 #[tauri::command]
@@ -233,7 +268,29 @@ fn stop_project_tunnels(
     manager: State<'_, SshManager>,
     project_id: String,
 ) -> Result<usize, String> {
-    let count = manager.stop_project_environments(&app, &project_id)?;
+    let config = load_config(&app)?;
+    let proj = config
+        .projects
+        .iter()
+        .find(|p| p.id == project_id)
+        .ok_or_else(|| "未找到对应的项目配置".to_string())?;
+    let ids: Vec<String> = proj
+        .machine_bindings
+        .iter()
+        .map(|b| b.machine_id.clone())
+        .collect();
+    let count = manager.stop_machines(&app, &ids);
+    refresh_tray(&app);
+    Ok(count)
+}
+
+#[tauri::command]
+fn stop_machines_batch(
+    app: AppHandle,
+    manager: State<'_, SshManager>,
+    machine_ids: Vec<String>,
+) -> Result<usize, String> {
+    let count = manager.stop_machines(&app, &machine_ids);
     refresh_tray(&app);
     Ok(count)
 }
@@ -246,6 +303,32 @@ fn stop_all_tunnels(app: AppHandle, manager: State<'_, SshManager>) -> Result<()
     }
     refresh_tray(&app);
     Ok(())
+}
+
+#[tauri::command]
+async fn get_machine_metrics(
+    app: AppHandle,
+    machine_id: String,
+) -> Result<MachineMetricsSnapshot, String> {
+    let config = load_config(&app)?;
+    let machine = config
+        .machines
+        .into_iter()
+        .find(|m| m.id == machine_id)
+        .ok_or_else(|| "未找到对应的 SSH 机器配置".to_string())?;
+
+    tauri::async_runtime::spawn_blocking(move || fetch_machine_metrics(&machine))
+        .await
+        .map_err(|e| format!("监控采集任务异常: {e}"))?
+}
+
+#[tauri::command]
+async fn test_db_connection(app: AppHandle, database: DatabaseAsset) -> Result<DbTestResult, String> {
+    let config = load_config(&app)?;
+    let machines = config.machines;
+    tauri::async_runtime::spawn_blocking(move || test_database_connection(&database, &machines))
+        .await
+        .map_err(|e| format!("数据库连通性测试任务异常: {e}"))
 }
 
 #[tauri::command]
@@ -300,12 +383,15 @@ pub fn run() {
             get_tunnel_states,
             get_tunnel_logs,
             clear_tunnel_logs,
-            start_ssh_env,
-            stop_ssh_env,
-            switch_ssh_env,
-            restart_ssh_env,
+            start_ssh_machine,
+            stop_ssh_machine,
+            restart_ssh_machine,
+            start_project_tunnels,
             stop_project_tunnels,
+            stop_machines_batch,
             stop_all_tunnels,
+            get_machine_metrics,
+            test_db_connection,
             hide_window_to_tray,
             quit_app,
         ])

@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Empty, Modal, Spin, Toast, Tooltip } from "@douyinfe/semi-ui-19";
 import {
-  IconExport,
-  IconEyeClosedSolid,
-  IconGlobe,
-  IconMoon,
-  IconQuit,
-  IconSun,
-  IconTerminal,
-  IconWrench,
-} from "@douyinfe/semi-icons";
-import { SshManagerView } from "@/components/ssh/SshManagerView";
-import { ConfigTransferDialog } from "@/components/ssh/ConfigTransferDialog";
+  Boxes,
+  EyeOff,
+  FolderUp,
+  Moon,
+  Power,
+  Server,
+  Sun,
+  Terminal,
+} from "lucide-react";
+import {
+  ConfirmDialog,
+  ToastProvider,
+  Tooltip,
+  TooltipProvider,
+  useToast,
+} from "@/components/ui/primitives";
+import { AssetManagerView } from "@/components/assets/AssetManagerView";
+import type { AssetSelection } from "@/components/assets/AssetTreeSidebar";
+import { ProjectManagerView } from "@/components/projects/ProjectManagerView";
+import { ConfigTransferDialog } from "@/components/common/ConfigTransferDialog";
 import {
   clearTunnelLogs,
   getAppConfig,
@@ -22,60 +30,67 @@ import {
   listenSshLog,
   listenSshStateChanged,
   quitApp,
-  restartSshEnv,
+  restartSshMachine,
   saveAppConfig,
-  startSshEnv,
+  startProjectTunnels,
+  startSshMachine,
   stopAllTunnels,
+  stopMachinesBatch,
   stopProjectTunnels,
-  stopSshEnv,
-  switchSshEnv,
+  stopSshMachine,
 } from "@/lib/tauri";
+import { cn } from "@/lib/utils";
 import type {
   AppConfig,
-  EnvRuntimeState,
   ImportSummary,
   LogEntry,
-} from "@/types/ssh";
+  MachineRuntimeState,
+} from "@/types/assets";
 
-type ToolId = "ssh" | "upcoming";
+type ModuleId = "assets" | "projects";
 
-export function App() {
-  const [activeTool, setActiveTool] = useState<ToolId>("ssh");
+function AppShell() {
+  const { notify } = useToast();
+  const [activeModule, setActiveModule] = useState<ModuleId>("assets");
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     const saved = localStorage.getItem("ops_tools_theme");
     return saved === "light" ? "light" : "dark";
   });
 
   const [config, setConfig] = useState<AppConfig>({
-    schemaVersion: 1,
+    schemaVersion: 2,
     updatedAt: new Date().toISOString(),
-    ssh: { projects: [] },
+    tags: [],
+    machines: [],
+    databases: [],
+    projects: [],
   });
   const [loaded, setLoaded] = useState(false);
   const [runtimeStates, setRuntimeStates] = useState<
-    Record<string, EnvRuntimeState>
+    Record<string, MachineRuntimeState>
   >({});
-  const [logsByEnv, setLogsByEnv] = useState<Record<string, LogEntry[]>>({});
+  const [logsByMachine, setLogsByMachine] = useState<
+    Record<string, LogEntry[]>
+  >({});
   const [transferOpen, setTransferOpen] = useState(false);
+  const [quitConfirmOpen, setQuitConfirmOpen] = useState(false);
 
-  // Sync Semi Design official dark/light theme mode
+  // Cross-module navigation bridges
+  const [externalAssetSel, setExternalAssetSel] =
+    useState<AssetSelection | null>(null);
+  const [externalProjectId, setExternalProjectId] = useState<string | null>(
+    null,
+  );
+
   useEffect(() => {
-    const body = document.body;
+    const root = document.documentElement;
     if (theme === "dark") {
-      body.setAttribute("theme-mode", "dark");
+      root.classList.add("dark");
     } else {
-      body.removeAttribute("theme-mode");
+      root.classList.remove("dark");
     }
     localStorage.setItem("ops_tools_theme", theme);
   }, [theme]);
-
-  const notify = useCallback((message: string, isError = false) => {
-    if (isError) {
-      Toast.error({ content: message, duration: 3.5 });
-    } else {
-      Toast.success({ content: message, duration: 2.2 });
-    }
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -83,15 +98,15 @@ export function App() {
       .then(([cfg, states]) => {
         if (!active) return;
         setConfig(cfg);
-        const stateMap: Record<string, EnvRuntimeState> = {};
+        const stateMap: Record<string, MachineRuntimeState> = {};
         for (const st of states) {
-          stateMap[st.envId] = st;
+          stateMap[st.machineId] = st;
         }
         setRuntimeStates(stateMap);
         setLoaded(true);
       })
       .catch((e) => {
-        notify(`初始化加载配置失败: ${String(e)}`, true);
+        notify(`初始化加载配置失败: ${String(e)}`, "error");
         setLoaded(true);
       });
 
@@ -99,16 +114,16 @@ export function App() {
     let unlistenLog: (() => void) | undefined;
 
     listenSshStateChanged((state) => {
-      setRuntimeStates((prev) => ({ ...prev, [state.envId]: state }));
+      setRuntimeStates((prev) => ({ ...prev, [state.machineId]: state }));
     }).then((fn) => {
       unlistenState = fn;
     });
 
     listenSshLog((entry) => {
-      setLogsByEnv((prev) => {
-        const current = prev[entry.envId] ?? [];
+      setLogsByMachine((prev) => {
+        const current = prev[entry.machineId] ?? [];
         const next = [...current, entry].slice(-300);
-        return { ...prev, [entry.envId]: next };
+        return { ...prev, [entry.machineId]: next };
       });
     }).then((fn) => {
       unlistenLog = fn;
@@ -126,51 +141,62 @@ export function App() {
     setConfig(saved);
   }, []);
 
-  const handleStartEnv = useCallback(
-    async (projectId: string, envId: string) => {
+  const handleStartMachine = useCallback(
+    async (machineId: string, disabledTunnelIds?: string[]) => {
       try {
-        const st = await startSshEnv(projectId, envId);
-        setRuntimeStates((prev) => ({ ...prev, [st.envId]: st }));
+        const st = await startSshMachine(machineId, disabledTunnelIds);
+        setRuntimeStates((prev) => ({ ...prev, [st.machineId]: st }));
       } catch (e) {
-        notify(String(e), true);
+        notify(String(e), "error");
       }
     },
     [notify],
   );
 
-  const handleStopEnv = useCallback(
-    async (envId: string) => {
+  const handleStopMachine = useCallback(
+    async (machineId: string) => {
       try {
-        const st = await stopSshEnv(envId);
-        setRuntimeStates((prev) => ({ ...prev, [st.envId]: st }));
+        const st = await stopSshMachine(machineId);
+        setRuntimeStates((prev) => ({ ...prev, [st.machineId]: st }));
       } catch (e) {
-        notify(String(e), true);
+        notify(String(e), "error");
       }
     },
     [notify],
   );
 
-  const handleSwitchEnv = useCallback(
-    async (projectId: string, targetEnvId: string) => {
+  const handleRestartMachine = useCallback(
+    async (machineId: string, disabledTunnelIds?: string[]) => {
       try {
-        const st = await switchSshEnv(projectId, targetEnvId);
-        setRuntimeStates((prev) => ({ ...prev, [st.envId]: st }));
-        Toast.info({ content: "正在切换 SSH 隧道环境...", duration: 1.8 });
+        const st = await restartSshMachine(machineId, disabledTunnelIds);
+        setRuntimeStates((prev) => ({ ...prev, [st.machineId]: st }));
+        notify("正在重启 SSH 隧道...", "info");
       } catch (e) {
-        notify(String(e), true);
+        notify(String(e), "error");
       }
     },
     [notify],
   );
 
-  const handleRestartEnv = useCallback(
-    async (projectId: string, envId: string) => {
+  const handleStartProject = useCallback(
+    async (projectId: string, tagId?: string | null) => {
       try {
-        const st = await restartSshEnv(projectId, envId);
-        setRuntimeStates((prev) => ({ ...prev, [st.envId]: st }));
-        Toast.info({ content: "正在重启 SSH 隧道...", duration: 1.8 });
+        const res = await startProjectTunnels(projectId, tagId);
+        const states = await getTunnelStates();
+        const map: Record<string, MachineRuntimeState> = {};
+        for (const st of states) map[st.machineId] = st;
+        setRuntimeStates(map);
+
+        if (res.errors.length > 0) {
+          notify(
+            `已启动 ${res.startedIds.length} 台，失败 ${res.errors.length} 台：${res.errors[0]}`,
+            "error",
+          );
+        } else {
+          notify(`项目已一键启动 ${res.startedIds.length} 台机器隧道`);
+        }
       } catch (e) {
-        notify(String(e), true);
+        notify(String(e), "error");
       }
     },
     [notify],
@@ -180,11 +206,21 @@ export function App() {
     async (projectId: string) => {
       try {
         const stopped = await stopProjectTunnels(projectId);
-        if (stopped > 0) {
-          notify(`已停止该项目下的 ${stopped} 组隧道`);
-        }
+        if (stopped > 0) notify(`已停止该项目下的 ${stopped} 台机器隧道`);
       } catch (e) {
-        notify(String(e), true);
+        notify(String(e), "error");
+      }
+    },
+    [notify],
+  );
+
+  const handleStopMachinesBatch = useCallback(
+    async (machineIds: string[]) => {
+      try {
+        const stopped = await stopMachinesBatch(machineIds);
+        if (stopped > 0) notify(`已停止 ${stopped} 台机器隧道`);
+      } catch (e) {
+        notify(String(e), "error");
       }
     },
     [notify],
@@ -194,30 +230,30 @@ export function App() {
     try {
       await stopAllTunnels();
       const states = await getTunnelStates();
-      const map: Record<string, EnvRuntimeState> = {};
-      for (const st of states) map[st.envId] = st;
+      const map: Record<string, MachineRuntimeState> = {};
+      for (const st of states) map[st.machineId] = st;
       setRuntimeStates(map);
       notify("已停止所有运行中的 SSH 隧道");
     } catch (e) {
-      notify(String(e), true);
+      notify(String(e), "error");
     }
   }, [notify]);
 
-  const handleOpenLogEnv = useCallback(async (envId: string) => {
-    const logs = await getTunnelLogs(envId);
-    setLogsByEnv((prev) => ({ ...prev, [envId]: logs }));
+  const handleOpenLogMachine = useCallback(async (machineId: string) => {
+    const logs = await getTunnelLogs(machineId);
+    setLogsByMachine((prev) => ({ ...prev, [machineId]: logs }));
   }, []);
 
-  const handleClearLogs = useCallback(async (envId: string) => {
-    await clearTunnelLogs(envId);
-    setLogsByEnv((prev) => ({ ...prev, [envId]: [] }));
+  const handleClearLogs = useCallback(async (machineId: string) => {
+    await clearTunnelLogs(machineId);
+    setLogsByMachine((prev) => ({ ...prev, [machineId]: [] }));
   }, []);
 
   const handleConfigImported = useCallback(
     (nextCfg: AppConfig, summary: ImportSummary) => {
       setConfig(nextCfg);
       notify(
-        `配置导入成功（${summary.mode === "replace" ? "覆盖" : "合并"} ${summary.projectsImported} 个项目 / ${summary.environmentsImported} 个环境）`,
+        `导入成功（${summary.mode === "replace" ? "覆盖" : "合并"}：${summary.tagsImported} TAG · ${summary.machinesImported} SSH · ${summary.databasesImported} DB · ${summary.projectsImported} 项目）`,
       );
     },
     [notify],
@@ -227,108 +263,110 @@ export function App() {
     (s) => s.status === "running" || s.status === "starting",
   ).length;
 
-  const handleQuitClick = () => {
-    if (runningCount > 0) {
-      Modal.confirm({
-        title: "退出 Ops Tools？",
-        content: `当前仍有 ${runningCount} 组 SSH 隧道在运行，退出将会自动关闭所有隧道。如需保持后台运行，可点击“隐藏到后台”。`,
-        okText: "停止隧道并退出",
-        cancelText: "取消",
-        okType: "danger",
-        centered: true,
-        onOk: () => quitApp(),
-      });
-    } else {
-      quitApp();
-    }
-  };
-
   return (
-    <div className="app-shell">
-      {/* Leftmost Tool Navigation Rail */}
-      <nav className="app-rail">
-        <div className="app-rail-group">
-          <div className="app-brand" title="Ops Tools">
-            <IconTerminal size="large" />
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      {/* Far-left Global Tool Rail */}
+      <nav className="w-[54px] shrink-0 flex flex-col items-center justify-between py-3 bg-[var(--bg-sidebar)] border-r border-[var(--border)]">
+        <div className="flex flex-col items-center gap-2">
+          <div
+            className="w-9 h-9 rounded-xl flex items-center justify-center mb-2 text-white shadow-sm"
+            style={{
+              background: "linear-gradient(145deg, #2563eb 0%, #0ea5a4 100%)",
+            }}
+            title="Ops Tools v2"
+          >
+            <Terminal className="w-4 h-4" />
           </div>
 
-          <Tooltip content="SSH 隧道管理" position="right">
-            <Badge
-              count={runningCount > 0 ? runningCount : null}
-              type="success"
-              position="rightTop"
-            >
-              <button
-                type="button"
-                onClick={() => setActiveTool("ssh")}
-                className={`rail-btn ${activeTool === "ssh" ? "active" : ""}`}
-              >
-                <IconGlobe size="large" />
-              </button>
-            </Badge>
-          </Tooltip>
-
-          <Tooltip content="更多工具（可扩展）" position="right">
+          <Tooltip content="资产目录（SSH 机器 & 数据库）" side="right">
             <button
               type="button"
-              onClick={() => setActiveTool("upcoming")}
-              className={`rail-btn ${activeTool === "upcoming" ? "active" : ""}`}
+              onClick={() => setActiveModule("assets")}
+              className={cn(
+                "relative w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer",
+                activeModule === "assets"
+                  ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+              )}
             >
-              <IconWrench size="large" />
+              <Server className="w-4 h-4" />
+              <span className="text-[10px] leading-none">资产</span>
+              {runningCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--success)] text-white text-[10px] font-mono font-bold flex items-center justify-center">
+                  {runningCount}
+                </span>
+              )}
+            </button>
+          </Tooltip>
+
+          <Tooltip content="项目管理（本地环境一键编排）" side="right">
+            <button
+              type="button"
+              onClick={() => setActiveModule("projects")}
+              className={cn(
+                "w-10 h-10 rounded-lg flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer",
+                activeModule === "projects"
+                  ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold"
+                  : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+              )}
+            >
+              <Boxes className="w-4 h-4" />
+              <span className="text-[10px] leading-none">项目</span>
             </button>
           </Tooltip>
         </div>
 
-        <div className="app-rail-group">
-          <Tooltip content="配置备份 / 导出 / 导入" position="right">
+        <div className="flex flex-col items-center gap-1.5">
+          <Tooltip content="配置备份 / 导出 / 导入" side="right">
             <button
               type="button"
               onClick={() => setTransferOpen(true)}
-              className="rail-btn"
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              <IconExport size="large" />
+              <FolderUp className="w-4 h-4" />
             </button>
           </Tooltip>
 
           <Tooltip
             content={`切换为${theme === "dark" ? "浅色" : "深色"}模式`}
-            position="right"
+            side="right"
           >
             <button
               type="button"
-              onClick={() =>
-                setTheme((t) => (t === "dark" ? "light" : "dark"))
-              }
-              className="rail-btn"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               {theme === "dark" ? (
-                <IconSun size="large" />
+                <Sun className="w-4 h-4" />
               ) : (
-                <IconMoon size="large" />
+                <Moon className="w-4 h-4" />
               )}
             </button>
           </Tooltip>
 
           {isTauriRuntime() && (
             <>
-              <div className="rail-divider" />
-              <Tooltip content="隐藏到后台（顶部状态栏常驻）" position="right">
+              <div className="w-5 h-px bg-[var(--border)] my-1" />
+              <Tooltip content="隐藏到后台（状态栏常驻）" side="right">
                 <button
                   type="button"
                   onClick={() => hideWindowToTray()}
-                  className="rail-btn"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  <IconEyeClosedSolid size="large" />
+                  <EyeOff className="w-4 h-4" />
                 </button>
               </Tooltip>
 
-              <Tooltip content="退出应用" position="right">
+              <Tooltip content="退出应用" side="right">
                 <button
                   type="button"
-                  onClick={handleQuitClick}
-                  className="rail-btn danger"
+                  onClick={() => {
+                    if (runningCount > 0) setQuitConfirmOpen(true);
+                    else quitApp();
+                  }}
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--text-secondary)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] cursor-pointer"
                 >
-                  <IconQuit size="large" />
+                  <Power className="w-4 h-4" />
                 </button>
               </Tooltip>
             </>
@@ -336,58 +374,64 @@ export function App() {
         </div>
       </nav>
 
-      {/* Main Content */}
-      <div style={{ flex: 1, overflow: "hidden", display: "flex" }}>
+      {/* Active Module Stage */}
+      <div className="flex-1 flex min-w-0 h-full overflow-hidden">
         {!loaded ? (
-          <div
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Spin tip="正在加载配置..." />
+          <div className="flex-1 flex items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+            <span className="w-4 h-4 rounded-full border-2 border-[var(--accent)] border-t-transparent animate-spin" />
+            正在加载配置...
           </div>
-        ) : activeTool === "ssh" ? (
-          <SshManagerView
+        ) : activeModule === "assets" ? (
+          <AssetManagerView
             config={config}
             runtimeStates={runtimeStates}
-            logsByEnv={logsByEnv}
+            logsByMachine={logsByMachine}
+            externalSelection={externalAssetSel}
+            onClearExternalSelection={() => setExternalAssetSel(null)}
             onSaveConfig={handleSaveConfig}
-            onStartEnv={handleStartEnv}
-            onStopEnv={handleStopEnv}
-            onSwitchEnv={handleSwitchEnv}
-            onRestartEnv={handleRestartEnv}
-            onStopProject={handleStopProject}
+            onStartMachine={handleStartMachine}
+            onStopMachine={handleStopMachine}
+            onRestartMachine={handleRestartMachine}
+            onStopMachinesBatch={handleStopMachinesBatch}
             onStopAll={handleStopAll}
-            onOpenLogEnv={handleOpenLogEnv}
+            onOpenLogMachine={handleOpenLogMachine}
             onClearLogs={handleClearLogs}
+            onJumpToProject={(projectId) => {
+              setExternalProjectId(projectId);
+              setActiveModule("projects");
+            }}
             onOpenConfigTransfer={() => setTransferOpen(true)}
             onNotify={notify}
           />
         ) : (
-          <div
-            style={{
-              flex: 1,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 32,
+          <ProjectManagerView
+            config={config}
+            runtimeStates={runtimeStates}
+            externalProjectId={externalProjectId}
+            onClearExternalProject={() => setExternalProjectId(null)}
+            onSaveConfig={handleSaveConfig}
+            onStartMachine={handleStartMachine}
+            onStopMachine={handleStopMachine}
+            onStartProject={handleStartProject}
+            onStopProject={handleStopProject}
+            onJumpToMachine={(machineId) => {
+              setExternalAssetSel({
+                type: "machine",
+                machineId,
+                fromGroupKey: null,
+              });
+              setActiveModule("assets");
             }}
-          >
-            <Empty
-              image={
-                <IconWrench
-                  size="extra-large"
-                  style={{ color: "var(--semi-color-text-3)" }}
-                />
-              }
-              title="工具箱扩展位"
-              description="已基于 Semi Design 搭好应用框架与统一 JSON 配置存储，后续可以继续在这里扩充 JSON/YAML 格式化、环境变量切换、端口排查、常用运维脚本等工具。"
-              style={{ maxWidth: 400 }}
-            />
-          </div>
+            onJumpToDatabase={(databaseId) => {
+              setExternalAssetSel({
+                type: "database",
+                databaseId,
+                fromGroupKey: null,
+              });
+              setActiveModule("assets");
+            }}
+            onNotify={notify}
+          />
         )}
       </div>
 
@@ -397,7 +441,27 @@ export function App() {
         onConfigImported={handleConfigImported}
         onNotify={notify}
       />
+
+      <ConfirmDialog
+        open={quitConfirmOpen}
+        onOpenChange={setQuitConfirmOpen}
+        title="退出 Ops Tools？"
+        description={`当前仍有 ${runningCount} 台机器的 SSH 隧道正在运行，退出会自动停止所有隧道。如需保持后台运行，可点击左侧「隐藏到后台」。`}
+        confirmText="停止隧道并退出"
+        danger
+        onConfirm={() => quitApp()}
+      />
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <TooltipProvider delayDuration={150}>
+      <ToastProvider>
+        <AppShell />
+      </ToastProvider>
+    </TooltipProvider>
   );
 }
 

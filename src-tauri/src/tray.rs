@@ -16,7 +16,8 @@ const MENU_SHOW_WINDOW: &str = "tray_show_window";
 const MENU_HIDE_WINDOW: &str = "tray_hide_window";
 const MENU_STOP_ALL: &str = "tray_stop_all";
 const MENU_QUIT: &str = "tray_quit";
-const PREFIX_ENV_TOGGLE: &str = "env_toggle::";
+const PREFIX_MACHINE_TOGGLE: &str = "machine_toggle::";
+const PREFIX_PROJ_START: &str = "proj_start::";
 const PREFIX_PROJ_STOP: &str = "proj_stop::";
 
 #[derive(Clone, Default)]
@@ -73,7 +74,7 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<(Menu<tauri::Wry>, usize)> 
     let states = manager.get_all_states();
     let state_map: HashMap<String, TunnelStatus> = states
         .iter()
-        .map(|s| (s.env_id.clone(), s.status.clone()))
+        .map(|s| (s.machine_id.clone(), s.status.clone()))
         .collect();
 
     let active_count = states
@@ -84,7 +85,7 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<(Menu<tauri::Wry>, usize)> 
     let menu = Menu::new(app)?;
 
     let status_label = if active_count > 0 {
-        format!("SSH 隧道运行中：{active_count} 组")
+        format!("SSH 隧道运行中：{active_count} 台机器")
     } else {
         "Ops Tools · 暂无活跃隧道".to_string()
     };
@@ -103,77 +104,106 @@ fn build_tray_menu(app: &AppHandle) -> tauri::Result<(Menu<tauri::Wry>, usize)> 
     menu.append(&show_item)?;
     menu.append(&hide_item)?;
 
-    // Dynamically list projects and their environments for one-click toggle/switch from menu bar
     if let Ok(config) = load_config(app) {
-        if !config.ssh.projects.is_empty() {
+        let machine_map: HashMap<String, &crate::models::SshMachine> = config
+            .machines
+            .iter()
+            .map(|m| (m.id.clone(), m))
+            .collect();
+
+        // 1. Projects quick orchestration submenus
+        if !config.projects.is_empty() {
             menu.append(&PredefinedMenuItem::separator(app)?)?;
-            for project in &config.ssh.projects {
-                let active_env_names: Vec<&str> = project
-                    .environments
+            let header = MenuItem::with_id(app, "hdr_proj", "项目一键环境", false, None::<&str>)?;
+            menu.append(&header)?;
+
+            for proj in &config.projects {
+                let active_in_proj = proj
+                    .machine_bindings
                     .iter()
-                    .filter(|e| {
+                    .filter(|b| {
                         matches!(
-                            state_map.get(&e.id),
+                            state_map.get(&b.machine_id),
                             Some(TunnelStatus::Running | TunnelStatus::Starting)
                         )
                     })
-                    .map(|e| e.name.as_str())
-                    .collect();
+                    .count();
 
-                let submenu_title = if active_env_names.is_empty() {
-                    project.name.clone()
+                let title = if active_in_proj > 0 {
+                    format!("● {} ({active_in_proj} 运行中)", proj.name)
                 } else {
-                    format!("● {} ({})", project.name, active_env_names.join(", "))
+                    proj.name.clone()
                 };
+                let submenu = Submenu::new(app, title, true)?;
 
-                let submenu = Submenu::new(app, submenu_title, true)?;
-                if project.environments.is_empty() {
-                    let empty = MenuItem::with_id(
+                let start_proj = MenuItem::with_id(
+                    app,
+                    format!("{PREFIX_PROJ_START}{}", proj.id),
+                    "⚡ 一键开启项目隧道",
+                    !proj.machine_bindings.is_empty(),
+                    None::<&str>,
+                )?;
+                submenu.append(&start_proj)?;
+
+                if active_in_proj > 0 {
+                    let stop_proj = MenuItem::with_id(
                         app,
-                        format!("empty::{}", project.id),
-                        "（暂无环境配置）",
-                        false,
+                        format!("{PREFIX_PROJ_STOP}{}", proj.id),
+                        "停止该项目全部隧道",
+                        true,
                         None::<&str>,
                     )?;
-                    submenu.append(&empty)?;
-                } else {
-                    for env in &project.environments {
-                        let st = state_map.get(&env.id).unwrap_or(&TunnelStatus::Stopped);
-                        let idle_action = if project.exclusive_env_mode && !active_env_names.is_empty() {
-                            "切换至此环境"
-                        } else {
-                            "启动"
-                        };
-                        let label = match st {
-                            TunnelStatus::Running => format!("● {}  —  运行中（点击停止）", env.name),
-                            TunnelStatus::Starting => format!("◐ {}  —  连接中（点击停止）", env.name),
-                            TunnelStatus::Error => format!("✕ {}  —  异常（点击重试）", env.name),
-                            TunnelStatus::Stopped => format!("○ {}  —  {idle_action}", env.name),
-                        };
-                        let item = MenuItem::with_id(
-                            app,
-                            format!("{PREFIX_ENV_TOGGLE}{}::{}", project.id, env.id),
-                            label,
-                            true,
-                            None::<&str>,
-                        )?;
-                        submenu.append(&item)?;
-                    }
+                    submenu.append(&stop_proj)?;
+                }
 
-                    if !active_env_names.is_empty() {
-                        submenu.append(&PredefinedMenuItem::separator(app)?)?;
-                        let stop_proj = MenuItem::with_id(
-                            app,
-                            format!("{PREFIX_PROJ_STOP}{}", project.id),
-                            "停止该项目全部隧道",
-                            true,
-                            None::<&str>,
-                        )?;
-                        submenu.append(&stop_proj)?;
+                if !proj.machine_bindings.is_empty() {
+                    submenu.append(&PredefinedMenuItem::separator(app)?)?;
+                    for b in &proj.machine_bindings {
+                        if let Some(m) = machine_map.get(&b.machine_id) {
+                            let st = state_map.get(&m.id).unwrap_or(&TunnelStatus::Stopped);
+                            let label = match st {
+                                TunnelStatus::Running => format!("● {} — 运行中（点击停止）", m.name),
+                                TunnelStatus::Starting => format!("◐ {} — 连接中（点击停止）", m.name),
+                                TunnelStatus::Error => format!("✕ {} — 异常（点击重试）", m.name),
+                                TunnelStatus::Stopped => format!("○ {} — 启动", m.name),
+                            };
+                            let item = MenuItem::with_id(
+                                app,
+                                format!("{PREFIX_MACHINE_TOGGLE}{}", m.id),
+                                label,
+                                true,
+                                None::<&str>,
+                            )?;
+                            submenu.append(&item)?;
+                        }
                     }
                 }
                 menu.append(&submenu)?;
             }
+        }
+
+        // 2. Direct SSH machine quick toggle submenu
+        if !config.machines.is_empty() {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+            let machines_menu = Submenu::new(app, format!("SSH 机器 ({})", config.machines.len()), true)?;
+            for m in &config.machines {
+                let st = state_map.get(&m.id).unwrap_or(&TunnelStatus::Stopped);
+                let label = match st {
+                    TunnelStatus::Running => format!("● {} — 运行中", m.name),
+                    TunnelStatus::Starting => format!("◐ {} — 连接中", m.name),
+                    TunnelStatus::Error => format!("✕ {} — 异常", m.name),
+                    TunnelStatus::Stopped => format!("○ {} — 启动", m.name),
+                };
+                let item = MenuItem::with_id(
+                    app,
+                    format!("{PREFIX_MACHINE_TOGGLE}{}", m.id),
+                    label,
+                    true,
+                    None::<&str>,
+                )?;
+                machines_menu.append(&item)?;
+            }
+            menu.append(&machines_menu)?;
         }
     }
 
@@ -211,7 +241,7 @@ pub fn refresh_tray(app: &AppHandle) {
         };
         let _ = tray.set_title(Some(title));
         let tooltip = if active_count > 0 {
-            format!("Ops Tools · {active_count} 组 SSH 隧道运行中")
+            format!("Ops Tools · {active_count} 台机器隧道运行中")
         } else {
             "Ops Tools · 后台运行中".to_string()
         };
@@ -240,73 +270,73 @@ pub fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             let id = event.id().as_ref().to_string();
             match id.as_str() {
-                MENU_SHOW_WINDOW => {
-                    show_main_window(app);
-                }
-                MENU_HIDE_WINDOW => {
-                    hide_to_background(app);
-                }
+                MENU_SHOW_WINDOW => show_main_window(app),
+                MENU_HIDE_WINDOW => hide_to_background(app),
                 MENU_STOP_ALL => {
                     let app_clone = app.clone();
                     thread::spawn(move || {
                         let manager = app_clone.state::<SshManager>();
                         manager.stop_all_sync();
-                        // Emit stopped state for frontend sync & refresh tray
                         for st in manager.get_all_states() {
                             let _ = tauri::Emitter::emit(&app_clone, "ssh-state-changed", &st);
                         }
                         refresh_tray(&app_clone);
                     });
                 }
-                MENU_QUIT => {
-                    quit_application(app);
+                MENU_QUIT => quit_application(app),
+                _ if id.starts_with(PREFIX_MACHINE_TOGGLE) => {
+                    let machine_id = id[PREFIX_MACHINE_TOGGLE.len()..].to_string();
+                    let app_clone = app.clone();
+                    thread::spawn(move || {
+                        let manager = app_clone.state::<SshManager>();
+                        if manager.is_machine_active(&machine_id) {
+                            let _ = manager.stop_machine(&app_clone, &machine_id);
+                        } else if let Ok(cfg) = load_config(&app_clone) {
+                            if let Some(m) = cfg.machines.iter().find(|m| m.id == machine_id) {
+                                let _ = manager.start_machine(&app_clone, m, &[]);
+                            }
+                        }
+                        refresh_tray(&app_clone);
+                    });
                 }
-                _ if id.starts_with(PREFIX_ENV_TOGGLE) => {
-                    let rest = &id[PREFIX_ENV_TOGGLE.len()..];
-                    if let Some((project_id, env_id)) = rest.split_once("::") {
-                        let project_id = project_id.to_string();
-                        let env_id = env_id.to_string();
-                        let app_clone = app.clone();
-                        thread::spawn(move || {
-                            let manager = app_clone.state::<SshManager>();
-                            let is_active = manager.get_all_states().iter().any(|s| {
-                                s.env_id == env_id
-                                    && matches!(
-                                        s.status,
-                                        TunnelStatus::Running | TunnelStatus::Starting
-                                    )
-                            });
-
-                            if is_active {
-                                let _ = manager.stop_environment(&app_clone, &env_id);
-                            } else if let Ok(cfg) = load_config(&app_clone) {
-                                if let Some(project) = cfg
-                                    .ssh
-                                    .projects
-                                    .into_iter()
-                                    .find(|p| p.id == project_id)
-                                {
-                                    if let Some(env) = project
-                                        .environments
-                                        .iter()
-                                        .find(|e| e.id == env_id)
-                                        .cloned()
+                _ if id.starts_with(PREFIX_PROJ_START) => {
+                    let project_id = id[PREFIX_PROJ_START.len()..].to_string();
+                    let app_clone = app.clone();
+                    thread::spawn(move || {
+                        let manager = app_clone.state::<SshManager>();
+                        if let Ok(cfg) = load_config(&app_clone) {
+                            if let Some(proj) = cfg.projects.iter().find(|p| p.id == project_id) {
+                                for b in proj.machine_bindings.iter().filter(|b| b.auto_start) {
+                                    if let Some(m) =
+                                        cfg.machines.iter().find(|m| m.id == b.machine_id)
                                     {
-                                        // Respect project.exclusive_env_mode instead of overriding it
-                                        let _ = manager.start_environment(&app_clone, &project, &env);
+                                        let _ = manager.start_machine(
+                                            &app_clone,
+                                            m,
+                                            &b.disabled_tunnel_ids,
+                                        );
                                     }
                                 }
                             }
-                            refresh_tray(&app_clone);
-                        });
-                    }
+                        }
+                        refresh_tray(&app_clone);
+                    });
                 }
                 _ if id.starts_with(PREFIX_PROJ_STOP) => {
                     let project_id = id[PREFIX_PROJ_STOP.len()..].to_string();
                     let app_clone = app.clone();
                     thread::spawn(move || {
                         let manager = app_clone.state::<SshManager>();
-                        let _ = manager.stop_project_environments(&app_clone, &project_id);
+                        if let Ok(cfg) = load_config(&app_clone) {
+                            if let Some(proj) = cfg.projects.iter().find(|p| p.id == project_id) {
+                                let ids: Vec<String> = proj
+                                    .machine_bindings
+                                    .iter()
+                                    .map(|b| b.machine_id.clone())
+                                    .collect();
+                                manager.stop_machines(&app_clone, &ids);
+                            }
+                        }
                         refresh_tray(&app_clone);
                     });
                 }
